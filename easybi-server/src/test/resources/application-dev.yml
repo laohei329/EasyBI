@@ -1,0 +1,13 @@
+# 测试 profile=dev 时提供 surefire 默认值（勿用于生产运行）
+spring:
+  datasource:
+    password: ${METADATA_JDBC_PASSWORD:ci-test-password}
+
+easybi:
+  jwt:
+    secret: ${JWT_SECRET:01234567890123456789012345678901}
+  crypto:
+    secret-key: ${CRYPTO_SECRET_KEY:012345678901234567890123456789012}
+  datasource:
+    bootstrap:
+      enabled: false

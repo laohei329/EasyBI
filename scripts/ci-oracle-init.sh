@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# CI: create easybi metadata user on Oracle Free (FREEPDB1).
+set -euo pipefail
+
+PASSWORD="${METADATA_JDBC_PASSWORD:?Set METADATA_JDBC_PASSWORD}"
+SYS_PASSWORD="${ORACLE_SYS_PASSWORD:-$PASSWORD}"
+HOST="${ORACLE_HOST:-127.0.0.1}"
+PORT="${ORACLE_PORT:-1521}"
+SERVICE="${ORACLE_SERVICE:-FREEPDB1}"
+IMAGE="${ORACLE_IMAGE:-gvenzl/oracle-free:23-slim-faststart}"
+
+echo "==> Oracle init user easybi @ //${HOST}:${PORT}/${SERVICE}"
+
+docker run --rm --network host "${IMAGE}" bash -c "
+set -euo pipefail
+sqlplus -s sys/${SYS_PASSWORD}@//${HOST}:${PORT}/${SERVICE} as sysdba <<'EOSQL'
+WHENEVER SQLERROR EXIT SQL.SQLCODE
+ALTER SESSION SET CONTAINER = ${SERVICE};
+BEGIN
+  EXECUTE IMMEDIATE 'CREATE USER easybi IDENTIFIED BY \"${PASSWORD}\" DEFAULT TABLESPACE USERS TEMPORARY TABLESPACE TEMP QUOTA UNLIMITED ON USERS';
+EXCEPTION
+  WHEN OTHERS THEN
+    IF SQLCODE != -1920 THEN RAISE; END IF;
+END;
+/
+GRANT CONNECT, RESOURCE TO easybi;
+GRANT CREATE VIEW, CREATE SEQUENCE, CREATE TRIGGER TO easybi;
+EXIT;
+EOSQL
+"
+
+echo "==> Oracle user easybi ready"

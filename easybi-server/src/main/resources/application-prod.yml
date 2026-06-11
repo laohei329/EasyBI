@@ -1,0 +1,57 @@
+# 生产环境
+# 激活：SPRING_PROFILES_ACTIVE=prod
+# 必填环境变量：DB_*（或 METADATA_JDBC_*）、JWT_SECRET、CRYPTO_SECRET_KEY（见 .env.example）
+# Redis 可选：未配置时使用进程内限流/会话与 NoOpQueryCache（单实例部署）；多实例建议启用 Redis
+
+spring:
+  config:
+    activate:
+      on-profile: prod
+  datasource:
+    url: ${METADATA_JDBC_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:easybi}?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=true&requireSSL=true}
+    username: ${METADATA_JDBC_USER:${DB_USER}}
+    password: ${METADATA_JDBC_PASSWORD:${DB_PASSWORD}}
+    driver-class-name: ${METADATA_JDBC_DRIVER:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: 5
+      connection-timeout: 10000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+
+# Flyway V1 演示仪表盘默认未发布（V1 末尾幂等 UPDATE）。DevDemoDashboardPublishBootstrap 仅 dev 随机发布。
+
+easybi:
+  jwt:
+    secret: ${JWT_SECRET}
+  crypto:
+    secret-key: ${CRYPTO_SECRET_KEY}
+  auth:
+    cookie-secure: true
+    cookie-same-site: Strict
+  web:
+    # 本机 Nginx 反代常见默认值；多节点网关请通过 EASYBI_TRUSTED_PROXIES 覆盖
+    trusted-proxies: ${EASYBI_TRUSTED_PROXIES:127.0.0.1,::1}
+
+logging:
+  level:
+    root: WARN
+    com.easybi: INFO
+    org.springframework: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+server:
+  # 生产若经 Nginx 反代，可保持 8080 仅容器内监听
+  shutdown: graceful

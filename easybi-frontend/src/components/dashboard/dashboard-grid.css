@@ -1,0 +1,228 @@
+/* react-grid-layout v2：手柄与 .react-grid-item 同在 .react-resizable 节点上 */
+.dashboard-grid-editable .react-grid-item.react-resizable {
+  overflow: visible;
+}
+
+.dashboard-grid-editable .react-grid-item > .react-resizable-handle {
+  z-index: 100;
+  pointer-events: auto;
+  opacity: 0.75;
+}
+
+.dashboard-grid-editable .react-grid-item:hover > .react-resizable-handle,
+.dashboard-grid-editable .react-grid-item.resizing > .react-resizable-handle,
+.dashboard-grid-editable .react-grid-item.dashboard-grid-item-selected > .react-resizable-handle {
+  opacity: 1;
+}
+
+.dashboard-grid-editable .react-grid-item.resizing {
+  z-index: 3;
+}
+
+.dashboard-grid-editable .react-resizable-handle-se {
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  cursor: se-resize;
+}
+
+.dashboard-grid-editable .react-resizable-handle-e {
+  right: 0;
+  width: 12px;
+  cursor: e-resize;
+}
+
+.dashboard-grid-editable .react-resizable-handle-s {
+  bottom: 0;
+  height: 12px;
+  cursor: s-resize;
+}
+
+/* 设计器与查看器共用：图表区域填满网格单元 */
+.dashboard-widget-inner {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.dashboard-filter-widget.ant-card > .ant-card-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  box-sizing: border-box;
+}
+
+.dashboard-filter-widget-content {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+.dashboard-filter-field-row {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(72px, 1fr);
+  align-items: center;
+  justify-items: stretch;
+  gap: 8px;
+  box-sizing: border-box;
+}
+
+.dashboard-filter-field-row__label {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 32px;
+  color: rgba(0, 0, 0, 0.88);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+}
+
+.dashboard-filter-field-row__label.dashboard-drag-handle:hover {
+  color: rgba(0, 0, 0, 0.65);
+}
+
+.dashboard-filter-field-row__control {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.dashboard-filter-field-row__control .ant-select,
+.dashboard-filter-field-row__control .ant-picker,
+.dashboard-filter-field-row__control .ant-picker-range,
+.dashboard-filter-field-row__control .ant-input,
+.dashboard-filter-field-row__control .ant-input-affix-wrapper,
+.dashboard-filter-field-row__control .ant-input-number,
+.dashboard-filter-field-row__control .ant-tree-select,
+.dashboard-filter-field-row__control .ant-space-compact,
+.dashboard-filter-field-row__control .dashboard-filter-tree-control,
+.dashboard-filter-field-row__control .dashboard-filter-range-slider {
+  width: 100%;
+}
+
+.dashboard-filter-range-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.dashboard-filter-range-slider .ant-slider {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.dashboard-filter-range-slider__value {
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 32px;
+  white-space: nowrap;
+}
+
+.dashboard-filter-tree-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.dashboard-filter-tree-control__hint {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dashboard-filter-button-group {
+  width: 100%;
+}
+
+.dashboard-filter-field-row--button,
+.dashboard-filter-field-row--tree,
+.dashboard-filter-field-row--range {
+  align-items: center;
+}
+
+.dashboard-filter-field-row--button .dashboard-filter-field-row__control,
+.dashboard-filter-field-row--tree .dashboard-filter-field-row__control {
+  align-items: center;
+}
+
+.dashboard-grid-editable .dashboard-filter-widget .dashboard-filter-field-row__label.dashboard-drag-handle {
+  padding-right: 4px;
+}
+
+.dashboard-widget-chart-area {
+  flex: 1;
+  min-height: 80px;
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-table-chart-host {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+.dashboard-table-chart-host .ant-table-wrapper {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.dashboard-table-chart-host .ant-table-container {
+  height: 100%;
+}
+
+.dashboard-table-chart-host .ant-table-body {
+  overflow: auto !important;
+}
+
+/* 设计器：为缩放手柄留出边距 */
+.dashboard-grid-editable .dashboard-widget-inner {
+  padding-right: 6px;
+  padding-bottom: 6px;
+}
+
+.dashboard-pivot-chart-host {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-pivot-chart-host .antv-s2-wrapper {
+  flex: 0 1 auto;
+  max-height: 100%;
+  height: auto;
+  min-height: 0;
+}
+
+.dashboard-pivot-chart-host .antv-s2-container {
+  overflow: hidden;
+}

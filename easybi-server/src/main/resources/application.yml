@@ -1,0 +1,75 @@
+# EasyBI 公共配置（所有环境共享）
+# 本地默认 dev；线上通过环境变量 SPRING_PROFILES_ACTIVE=prod 切换
+
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: easybi-server
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # 空库首次迁移（仅存在 easybi 库无表时）
+    baseline-on-migrate: true
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+easybi:
+  metadata:
+    # 可选：强制 mysql | postgresql | oracle | sqlserver（不填则从 spring.datasource.url 推断）
+    jdbc-vendor:
+    # 可选：覆盖 Flyway locations（实际目录由 MetadataDatabaseConfig 按 vendor 设置）
+    flyway-locations:
+  cache:
+      enabled: true
+      ttl-minutes: 5
+  query:
+    default-cache-ttl-seconds: 300
+    acquire-timeout-seconds: 30
+    default-query-timeout-ms: 30000
+    preview-row-limit: 100
+    chart-row-limit: 1000
+    field-values-limit: 10000
+  jwt:
+    access-expiration-minutes: 30
+    refresh-expiration-days: 7
+  auth:
+    cookie-secure: ${EASYBI_COOKIE_SECURE:false}
+    cookie-same-site: ${EASYBI_COOKIE_SAME_SITE:Lax}
+  web:
+    # 逗号分隔多个源（生产必填）；dev 见 application-dev.yml 的 cors-allowed-origin-patterns
+    cors-allowed-origins: ${EASYBI_CORS_ORIGINS:http://localhost:5173}
+    # 逗号分隔；空则忽略 X-Forwarded-For。支持 CIDR（如 10.0.0.0/8、::1/128）。
+    trusted-proxies: ${EASYBI_TRUSTED_PROXIES:}
+  websocket:
+    relay:
+      enabled: ${EASYBI_WS_RELAY_ENABLED:false}
+      host: ${EASYBI_WS_RELAY_HOST:127.0.0.1}
+      port: ${EASYBI_WS_RELAY_PORT:61613}
+      login: ${EASYBI_WS_RELAY_LOGIN:guest}
+      passcode: ${EASYBI_WS_RELAY_PASSCODE:guest}
+  dashboard:
+    trash:
+      purge-enabled: true
+      retention-days: 30
+      purge-cron: "0 0 3 * * ?"
+  export:
+    storage-dir: ${EASYBI_EXPORT_DIR:./data/exports}
+    task-retention-days: 7
+    purge-cron: "0 30 3 * * ?"
+
+# 服务端口：环境变量 SERVER_PORT（Spring Boot 标准），默认 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized

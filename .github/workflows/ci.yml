@@ -1,0 +1,238 @@
+name: CI
+
+# EasyBI CI（本地复现见根目录 README「测试」）
+# - build        : 后端 verify + 前端 lint/test/build
+# - flyway-*     : 四方言 Flyway V1（无 DevSeedUserBootstrap，仅校验 DDL）
+# - prod-smoke   : prod 密钥/Redis 单测 + prod 栈启动（MySQL + Redis 必填）
+# - testcontainers : 可选 ExternalMysqlQuerySmokeIT（EASYBI_TESTCONTAINERS=true）
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  METADATA_JDBC_PASSWORD: ci-test-password
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: easybi-frontend/package-lock.json
+      - name: Build backend and frontend (unit tests)
+        run: bash scripts/ci-build.sh
+
+  flyway-mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-test-password
+          MYSQL_DATABASE: easybi
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-test-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Flyway migrate (MySQL)
+        run: FLYWAY_VENDOR=mysql bash scripts/ci-flyway.sh
+
+  flyway-postgresql:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-test-password
+          POSTGRES_DB: easybi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d easybi"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      METADATA_JDBC_USER: postgres
+      METADATA_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/easybi
+      METADATA_JDBC_DRIVER: org.postgresql.Driver
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Flyway migrate (PostgreSQL)
+        run: FLYWAY_VENDOR=postgresql bash scripts/ci-flyway.sh
+
+  flyway-sqlserver:
+    runs-on: ubuntu-latest
+    env:
+      METADATA_JDBC_PASSWORD: CiTestPassword1!
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: CiTestPassword1!
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd="/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P CiTestPassword1! -C -Q 'SELECT 1'"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Install sqlcmd
+        run: |
+          curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor | sudo tee /usr/share/keyrings/microsoft-prod.gpg > /dev/null
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/22.04/prod jammy main" | sudo tee /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update
+          sudo ACCEPT_EULA=Y apt-get install -y msodbcsql18 mssql-tools18
+          echo '/opt/mssql-tools18/bin' >> "$GITHUB_PATH"
+      - name: Create SQL Server database
+        run: |
+          /opt/mssql-tools18/bin/sqlcmd -S 127.0.0.1 -U sa -P "$METADATA_JDBC_PASSWORD" -C \
+            -Q "IF DB_ID('easybi') IS NULL CREATE DATABASE easybi"
+      - name: Flyway migrate (SQL Server)
+        run: FLYWAY_VENDOR=sqlserver bash scripts/ci-flyway.sh
+
+  flyway-oracle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      METADATA_JDBC_PASSWORD: ci-test-password
+      ORACLE_SYS_PASSWORD: ci-test-password
+      METADATA_JDBC_USER: easybi
+      METADATA_JDBC_URL: jdbc:oracle:thin:@//127.0.0.1:1521/FREEPDB1
+      METADATA_JDBC_DRIVER: oracle.jdbc.OracleDriver
+    services:
+      oracle:
+        image: gvenzl/oracle-free:23-slim-faststart
+        env:
+          ORACLE_PASSWORD: ci-test-password
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd "healthcheck.sh"
+          --health-interval=20s
+          --health-timeout=10s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Create Oracle metadata user
+        run: bash scripts/ci-oracle-init.sh
+      - name: Flyway migrate (Oracle)
+        run: FLYWAY_VENDOR=oracle bash scripts/ci-flyway.sh
+
+  prod-smoke:
+    runs-on: ubuntu-latest
+    env:
+      METADATA_JDBC_PASSWORD: ci-test-password
+      METADATA_JDBC_USER: root
+      METADATA_JDBC_URL: jdbc:mysql://127.0.0.1:3306/easybi?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+      JWT_SECRET: "01234567890123456789012345678901"
+      CRYPTO_SECRET_KEY: "012345678901234567890123456789012"
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-test-password
+          MYSQL_DATABASE: easybi
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-test-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Prod unit smoke (secrets + Redis validator)
+        run: bash scripts/ci-prod-smoke.sh
+      - name: Prod stack smoke (MySQL + Redis + boot)
+        run: bash scripts/ci-prod-stack-smoke.sh
+
+  testcontainers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: External MySQL query smoke (Testcontainers)
+        env:
+          EASYBI_TESTCONTAINERS: 'true'
+        run: mvn -pl easybi-server -am test -Dtest=ExternalMysqlQuerySmokeIT
+
+  ws-relay:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start RabbitMQ with STOMP plugin
+        run: |
+          docker run -d --name easybi-stomp -p 61613:61613 -p 5672:5672 \
+            -e RABBITMQ_DEFAULT_USER=guest -e RABBITMQ_DEFAULT_PASS=guest \
+            rabbitmq:3-management
+          for i in $(seq 1 30); do docker exec easybi-stomp rabbitmq-diagnostics -q ping && break; sleep 2; done
+          docker exec easybi-stomp rabbitmq-plugins enable rabbitmq_stomp
+          for i in $(seq 1 30); do bash -c 'echo > /dev/tcp/127.0.0.1/61613' && break; sleep 2; done
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: WebSocket STOMP relay smoke
+        env:
+          EASYBI_WS_RELAY_INTEGRATION: 'true'
+        run: mvn -pl easybi-server test -Dtest=WebSocketStompRelaySmokeTest

@@ -1,0 +1,127 @@
+import type { DrillStackEntry } from '../../types/interaction';
+import type {
+  ChartItem,
+  DashboardDetail,
+  DashboardLayout,
+  DashboardThemeConfig,
+} from '../../types/dashboard';
+
+export const MAX_HISTORY = 50;
+
+export interface Snapshot {
+  layoutConfig: DashboardLayout;
+  charts: ChartItem[];
+  themeConfig: DashboardThemeConfig;
+  globalFilters: GlobalFilterValue[];
+  linkageFilter: LinkageFilterState | null;
+}
+
+export type DesignerSliceData = {
+  name: string;
+  description: string;
+  version: number;
+  layoutConfig: DashboardLayout;
+  themeConfig: DashboardThemeConfig;
+  charts: ChartItem[];
+  selectedWidgetId: string | null;
+  /** 右侧配置面板：仅显式打开时非空（取消选中即自动进入编辑） */
+  configWidgetId: string | null;
+  globalFilters: GlobalFilterValue[];
+  linkageHighlight: string | null;
+  linkageFilter: LinkageFilterState | null;
+  drillStacks: Record<string, DrillStackEntry[]>;
+  tabActiveKeys: Record<string, string>;
+  history: Snapshot[];
+  historyIndex: number;
+  historyWidgetId: string | null;
+  dirty: boolean;
+  layoutPatchEpoch: number;
+};
+
+export type LoadDashboardOptions = {
+  fromServer?: boolean;
+};
+
+export interface GlobalFilterValue {
+  widgetId: string;
+  fieldName: string;
+  value: string;
+  valueTo?: string;
+  values?: string[];
+}
+
+export interface LinkageFilterState {
+  fieldName: string;
+  value: string;
+  sourceChartId: string;
+}
+
+export interface DashboardDesignerState extends DesignerSliceData {
+  dashboardId: string | null;
+  sliceCache: Record<string, DesignerSliceData>;
+  bumpLayoutPatchEpoch: () => void;
+  loadDashboard: (d: DashboardDetail, options?: LoadDashboardOptions) => void;
+  switchDashboard: (d: DashboardDetail, options?: LoadDashboardOptions) => void;
+  discardSliceCache: (id: string) => void;
+  reset: () => void;
+  setMeta: (name: string, description?: string) => void;
+  setVersion: (v: number) => void;
+  setThemeConfig: (patch: Partial<DashboardThemeConfig>) => void;
+  setLayoutBackground: (background: string) => void;
+  applyGridLayouts: (widgets: DashboardLayout['widgets']) => void;
+  commitGridLayouts: (widgets: DashboardLayout['widgets']) => void;
+  selectWidget: (widgetId: string | null) => void;
+  openWidgetConfig: (widgetId: string) => void;
+  closeWidgetConfig: () => void;
+  updateChart: (chartId: string, patch: Partial<ChartItem>) => void;
+  addChart: (
+    chartType: import('../../types/chart').ChartType,
+    datasetId: string,
+    title?: string,
+    configPatch?: Partial<import('../../types/chart').ChartConfig>,
+  ) => void;
+  addFilterWidget: (config: import('../../types/dashboard').FilterConfig) => void;
+  addTextWidget: (config?: Partial<import('../../types/dashboard').TextConfig>) => void;
+  addImageWidget: (config?: Partial<import('../../types/dashboard').ImageConfig>) => void;
+  addDividerWidget: (config?: Partial<import('../../types/dashboard').DividerConfig>) => void;
+  addWebWidget: (config?: Partial<import('../../types/dashboard').WebConfig>) => void;
+  addTabWidget: (tabs: import('../../types/dashboard').TabConfig['tabs']) => void;
+  setTabActiveKey: (tabWidgetId: string, tabKey: string) => void;
+  updateWidgetConfig: (widgetId: string, config: Record<string, unknown>) => void;
+  updateWidgetLinkage: (
+    widgetId: string,
+    patch: {
+      linkageOutput?: import('../../types/dashboard').LinkageRule[];
+      linkageInput?: import('../../types/dashboard').LinkageRule[];
+    },
+  ) => void;
+  removeWidget: (widgetId: string) => void;
+  setGlobalFilter: (
+    widgetId: string,
+    fieldName: string,
+    value: string,
+    valueTo?: string,
+    values?: string[],
+  ) => void;
+  clearAllFilters: () => void;
+  pushHistoryBeforeChartEdit: () => void;
+  ensureWidgetEditHistory: (widgetId: string) => void;
+  setLinkageFilter: (filter: LinkageFilterState | null) => void;
+  clearLinkage: () => void;
+  setDrillStack: (chartId: string, stack: DrillStackEntry[]) => void;
+  popDrillStack: (chartId: string, depth: number) => void;
+  clearDrillStack: (chartId: string) => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
+  markClean: () => void;
+}
+
+export type DashboardSetState = (
+  partial:
+    | Partial<DashboardDesignerState>
+    | ((state: DashboardDesignerState) => Partial<DashboardDesignerState>),
+) => void;
+
+export type DashboardGetState = () => DashboardDesignerState;

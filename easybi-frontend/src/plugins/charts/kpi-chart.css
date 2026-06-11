@@ -1,0 +1,110 @@
+.kpi-chart {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 0;
+}
+
+.kpi-chart__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.kpi-chart__label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kpi-chart__meta {
+  flex-shrink: 0;
+  font-size: 10px;
+  line-height: 1.2;
+  color: rgba(0, 0, 0, 0.25);
+}
+
+.kpi-chart__value {
+  font-size: clamp(24px, 3.6vmin, 36px);
+  font-weight: 700;
+  line-height: 1.1;
+  color: rgba(0, 0, 0, 0.88);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  word-break: break-all;
+}
+
+.kpi-chart__compare {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.kpi-chart__compare--up {
+  color: #389e0d;
+}
+
+.kpi-chart__compare--down {
+  color: #cf1322;
+}
+
+.kpi-chart__compare--neutral {
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.kpi-chart__compare--placeholder {
+  color: rgba(0, 0, 0, 0.35);
+  font-weight: 400;
+}
+
+.kpi-chart__compare-arrow {
+  font-size: 12px;
+  line-height: 1;
+}
+
+.kpi-chart__compare-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kpi-chart__compare-detail {
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.kpi-chart__compare-range {
+  font-size: 11px;
+  line-height: 1.4;
+  color: rgba(0, 0, 0, 0.35);
+}
+
+.kpi-chart__current-period {
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.dashboard-kpi-widget.ant-card > .ant-card-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}

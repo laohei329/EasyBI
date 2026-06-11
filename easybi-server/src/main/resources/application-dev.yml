@@ -1,0 +1,64 @@
+# 本地 / 测试环境（profile=dev，默认激活）
+# 元库：METADATA_JDBC_*（默认 MySQL；Flyway 脚本按 vendor 自动选择 db/migration/<vendor>/）
+# 其他方言示例（取消注释并设置 METADATA_JDBC_PASSWORD）：
+#   PostgreSQL: METADATA_JDBC_URL=jdbc:postgresql://localhost:5432/easybi
+#               METADATA_JDBC_DRIVER=org.postgresql.Driver
+#   SQL Server: METADATA_JDBC_URL=jdbc:sqlserver://localhost:1433;databaseName=easybi;encrypt=false;trustServerCertificate=true
+#               METADATA_JDBC_DRIVER=com.microsoft.sqlserver.jdbc.SQLServerDriver  METADATA_JDBC_USER=sa
+#   Oracle:     METADATA_JDBC_URL=jdbc:oracle:thin:@//localhost:1521/FREEPDB1
+#               METADATA_JDBC_DRIVER=oracle.jdbc.OracleDriver  METADATA_JDBC_USER=easybi
+# 演示数据：Flyway V1 种子 + DevDemoDataSourceSync 同步 ds-demo-mysql 密码
+
+spring:
+  config:
+    activate:
+      on-profile: dev
+  datasource:
+    url: ${METADATA_JDBC_URL:jdbc:mysql://localhost:3306/easybi?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${METADATA_JDBC_USER:root}
+    password: ${METADATA_JDBC_PASSWORD:tMyBvsTmbV26kgaN}
+    driver-class-name: ${METADATA_JDBC_DRIVER:com.mysql.cj.jdbc.Driver}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 10000
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+
+easybi:
+  web:
+    # dev：允许同事通过本机局域网 IP 访问 Vite（任意端口），无需手动改 EASYBI_CORS_ORIGINS
+    cors-allowed-origin-patterns:
+      - http://localhost:*
+      - http://127.0.0.1:*
+      - http://192.168.*.*:*
+      - http://10.*.*.*:*
+      - http://172.*.*.*:*
+  dev:
+    seed:
+      # true：每次 dev 启动将 admin/viewer 密码重置为 admin123/viewer123
+      reset-password: false
+  auth:
+    cookie-secure: false
+    cookie-same-site: Lax
+  datasource:
+    bootstrap:
+      # 启动前校验元库可连接；不自动建库（请先 init-db 或手动 CREATE DATABASE）
+      enabled: true
+  security:
+    datasource-allow-localhost: true
+  jwt:
+    secret: ${JWT_SECRET:giktokgikin}
+  crypto:
+    secret-key: ${CRYPTO_SECRET_KEY:giktokgikin}
+
+logging:
+  level:
+    root: INFO
+    com.easybi: DEBUG
+    org.springframework.web: INFO
+    org.flywaydb: INFO
+
+management:
+  endpoint:
+    health:
+      show-details: always

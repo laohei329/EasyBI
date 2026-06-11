@@ -1,0 +1,9 @@
+target/
+.idea/
+*.iml
+.env
+node_modules/
+dist/
+easybi-frontend/dist/
+.code-graph/
+.DS_Store
