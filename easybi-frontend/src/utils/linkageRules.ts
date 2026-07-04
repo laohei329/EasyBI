@@ -1,4 +1,5 @@
 import type { ChartItem, DashboardLayout, DashboardWidget } from '../types/dashboard';
+import { flattenLayoutWidgets } from './dashboardLayoutUtils';
 import type { LinkageFilter } from './dashboardQueryFilters';
 import type { RuntimeFilter } from './dashboardQueryFilters';
 
@@ -20,9 +21,9 @@ function linkageAdjacency(widgets: DashboardWidget[]): Map<string, string[]> {
   const adj = new Map<string, string[]>();
   for (const w of widgets) {
     for (const rule of w.linkageOutput ?? []) {
-      const list = adj.get(rule.sourceWidgetId) ?? [];
+      const list = adj.get(w.id) ?? [];
       list.push(rule.targetWidgetId);
-      adj.set(rule.sourceWidgetId, list);
+      adj.set(w.id, list);
     }
   }
   return adj;
@@ -60,10 +61,11 @@ export function linkageToChartFilters(
 ): Record<string, RuntimeFilter[]> {
   if (!linkage?.value?.trim()) return {};
 
+  const allWidgets = flattenLayoutWidgets(layout);
   const sourceWidgetId = chartWidgetId(linkage.sourceChartId, charts);
   const sourceWidget = sourceWidgetId
-    ? layout.widgets.find((w) => w.id === sourceWidgetId)
-    : layout.widgets.find((w) => w.refId === linkage.sourceChartId);
+    ? allWidgets.find((w) => w.id === sourceWidgetId)
+    : allWidgets.find((w) => w.refId === linkage.sourceChartId);
 
   const rules = sourceWidget?.linkageOutput;
   const fieldName = linkage.fieldName;
@@ -74,7 +76,7 @@ export function linkageToChartFilters(
     for (const rule of rules) {
       const srcField = normalizeLinkageFieldId(rule.sourceFieldId);
       if (srcField && fieldName && srcField !== fieldName) continue;
-      const targetWidget = layout.widgets.find((w) => w.id === rule.targetWidgetId);
+      const targetWidget = allWidgets.find((w) => w.id === rule.targetWidgetId);
       const targetChartId = targetWidget
         ? widgetChartId(targetWidget, charts)
         : charts.find(

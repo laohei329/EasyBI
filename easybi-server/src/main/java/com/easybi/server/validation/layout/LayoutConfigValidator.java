@@ -1,6 +1,7 @@
 package com.easybi.server.validation.layout;
 
 import com.easybi.common.exception.BizException;
+import com.easybi.query.ChartConfigSanitizer;
 import com.easybi.server.validation.security.UrlSecurityValidator;
 import com.fasterxml.jackson.databind.JsonNode;
 
@@ -225,6 +226,10 @@ public final class LayoutConfigValidator {
         }
         String sourceId = widget.path("id").asText("");
         for (JsonNode rule : rules) {
+            String ruleSourceId = rule.path("sourceWidgetId").asText("").trim();
+            if (!ruleSourceId.isBlank() && !ruleSourceId.equals(sourceId)) {
+                throw new BizException(400, "Linkage rule sourceWidgetId must match widget id");
+            }
             String targetId = rule.path("targetWidgetId").asText("").trim();
             if (targetId.isBlank()) {
                 throw new BizException(400, "Linkage rule requires targetWidgetId");
@@ -232,13 +237,23 @@ public final class LayoutConfigValidator {
             if (!chartWidgetIds.contains(targetId)) {
                 throw new BizException(400, "Linkage targetWidgetId references unknown chart widget: " + targetId);
             }
-            if (rule.path("sourceFieldId").asText("").isBlank()) {
-                throw new BizException(400, "Linkage rule requires sourceFieldId");
+            validateLinkageFieldId(rule.path("sourceFieldId").asText(""), "Linkage sourceFieldId");
+            String targetFieldId = rule.path("targetFieldId").asText("").trim();
+            if (!targetFieldId.isBlank()) {
+                validateLinkageFieldId(targetFieldId, "Linkage targetFieldId");
             }
             if (wouldCreateLinkageCycle(allWidgets, sourceId, targetId)) {
                 throw new BizException(400, "Linkage rules cannot form a cycle");
             }
         }
+    }
+
+    private static void validateLinkageFieldId(String fieldId, String label) {
+        if (fieldId == null || fieldId.isBlank()) {
+            throw new BizException(400, label + " is required");
+        }
+        String normalized = fieldId.startsWith("f-") ? fieldId.substring(2) : fieldId;
+        ChartConfigSanitizer.validateSqlIdentifier(normalized, label);
     }
 
     private static boolean wouldCreateLinkageCycle(java.util.List<JsonNode> allWidgets, String sourceId, String targetId) {

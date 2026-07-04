@@ -18,7 +18,7 @@ import type {
   WebConfig,
 } from '../../types/dashboard';
 import type { GridPlacement } from '../../utils/dashboardLayoutUtils';
-import { defaultWidgetSize, withWidgetMinSizes } from '../../utils/dashboardLayoutUtils';
+import { defaultWidgetSize, patchWidgetInLayout, withWidgetMinSizes } from '../../utils/dashboardLayoutUtils';
 import { isKpiChart, resolveKpiWidgetBounds } from '../../utils/kpiWidgetLayout';
 import { applyFreeWidgetPlacement, isFreePositionMode } from '../../utils/layoutFree';
 import { parseTabConfig } from '../../utils/widgetConfig';
@@ -345,10 +345,8 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
       },
     ) => {
       get().ensureWidgetEditHistory(widgetId);
-      const widgets = get().layoutConfig.widgets.map((w) =>
-        w.id === widgetId ? { ...w, ...patch } : w,
-      );
-      set({ layoutConfig: { ...get().layoutConfig, widgets }, dirty: true });
+      const layoutConfig = patchWidgetInLayout(get().layoutConfig, widgetId, patch);
+      set({ layoutConfig, dirty: true });
     },
 
     removeWidget: (widgetId: string) => {

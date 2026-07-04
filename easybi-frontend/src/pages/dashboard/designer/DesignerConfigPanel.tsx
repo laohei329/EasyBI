@@ -25,6 +25,7 @@ import { resolveChartTypeLabel } from '../../../plugins/charts/registry';
 import { resolveEditorCapabilities } from './chartEditorCapabilities';
 import { resolveChartType } from './designerChartConfig';
 import { resolveChart, resolveConfigPanelView } from './designerConfigPanelUtils';
+import { findLayoutWidget } from '../../../utils/dashboardLayoutUtils';
 
 interface Props {
   datasetOptions: { value: string; label: string }[];
@@ -57,15 +58,13 @@ export default function DesignerConfigPanel({
   };
 
   const panelView = useMemo(
-    () => resolveConfigPanelView(configWidgetId, layoutConfig.widgets, charts),
-    [configWidgetId, layoutConfig.widgets, charts],
+    () => resolveConfigPanelView(configWidgetId, layoutConfig, charts),
+    [configWidgetId, layoutConfig, charts],
   );
-  const widget = configWidgetId
-    ? layoutConfig.widgets.find((w) => w.id === configWidgetId)
-    : undefined;
+  const widget = configWidgetId ? findLayoutWidget(layoutConfig, configWidgetId) : undefined;
   const resolved = useMemo(
-    () => resolveChart(configWidgetId, layoutConfig.widgets, charts),
-    [configWidgetId, layoutConfig.widgets, charts],
+    () => resolveChart(configWidgetId, layoutConfig, charts),
+    [configWidgetId, layoutConfig, charts],
   );
   const chart = useMemo(
     () => (resolved ? charts.find((c) => c.id === resolved.id) ?? resolved : undefined),
@@ -216,6 +215,7 @@ export default function DesignerConfigPanel({
           widgetId={widget.id}
           chart={chart}
           linkageOutput={widget.linkageOutput}
+          canEdit={canEdit}
         />
       )}
 

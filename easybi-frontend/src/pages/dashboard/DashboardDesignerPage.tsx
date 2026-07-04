@@ -284,9 +284,9 @@ export default function DashboardDesignerPage() {
   const configWidgetId = useDashboardStore((s) => s.configWidgetId);
 
   const previewChart = useMemo(() => {
-    const panelView = resolveConfigPanelView(configWidgetId, layoutConfig.widgets, charts);
+    const panelView = resolveConfigPanelView(configWidgetId, layoutConfig, charts);
     if (panelView.kind !== 'chart') return undefined;
-    const resolved = resolveChart(configWidgetId, layoutConfig.widgets, charts);
+    const resolved = resolveChart(configWidgetId, layoutConfig, charts);
     if (!resolved) return undefined;
     return charts.find((c) => c.id === resolved.id) ?? resolved;
   }, [configWidgetId, layoutConfig.widgets, charts]);

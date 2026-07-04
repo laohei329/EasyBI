@@ -3,6 +3,7 @@ import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { useEffect, useMemo } from 'react';
 import { useDashboardStore } from '../../../stores/useDashboardStore';
 import type { ChartItem, LinkageRule } from '../../../types/dashboard';
+import { flattenLayoutWidgets } from '../../../utils/dashboardLayoutUtils';
 import { listChartDimensionFields, toDimensionFieldOptions } from '../../../types/chart';
 import { wouldCreateLinkageCycle } from '../../../utils/linkageRules';
 import {
@@ -14,6 +15,7 @@ interface Props {
   widgetId: string;
   chart: ChartItem;
   linkageOutput?: LinkageRule[];
+  canEdit?: boolean;
 }
 
 function dimOptionsForChart(target?: ChartItem) {
@@ -21,7 +23,12 @@ function dimOptionsForChart(target?: ChartItem) {
   return toDimensionFieldOptions(listChartDimensionFields(target.config));
 }
 
-export default function DesignerLinkagePanel({ widgetId, chart, linkageOutput = [] }: Props) {
+export default function DesignerLinkagePanel({
+  widgetId,
+  chart,
+  linkageOutput = [],
+  canEdit = true,
+}: Props) {
   const layoutConfig = useDashboardStore((s) => s.layoutConfig);
   const charts = useDashboardStore((s) => s.charts);
   const updateWidgetLinkage = useDashboardStore((s) => s.updateWidgetLinkage);
@@ -32,19 +39,21 @@ export default function DesignerLinkagePanel({ widgetId, chart, linkageOutput = 
   }, [widgetId, linkageOutput, form]);
 
   const targetOptions = useMemo(() => {
-    return layoutConfig.widgets
+    return flattenLayoutWidgets(layoutConfig)
       .filter((w) => w.type === 'chart' && w.id !== widgetId)
       .map((w) => {
         const c = charts.find((x) => x.widgetId === w.id || x.id === w.refId);
         return { value: w.id, label: c?.title ?? w.id };
       });
-  }, [layoutConfig.widgets, charts, widgetId]);
+  }, [layoutConfig, charts, widgetId]);
 
   const sourceDimOptions = useMemo(() => dimOptionsForChart(chart), [chart]);
 
+  const allWidgets = useMemo(() => flattenLayoutWidgets(layoutConfig), [layoutConfig]);
+
   const resolveTargetChart = (targetWidgetId: string | undefined) => {
     if (!targetWidgetId) return undefined;
-    const w = layoutConfig.widgets.find((x) => x.id === targetWidgetId);
+    const w = allWidgets.find((x) => x.id === targetWidgetId);
     if (!w) return undefined;
     if (w.refId) return charts.find((c) => c.id === w.refId);
     return charts.find((c) => c.widgetId === w.id);
@@ -60,7 +69,7 @@ export default function DesignerLinkagePanel({ widgetId, chart, linkageOutput = 
     const rules = filterCompleteLinkageRules(raw);
     if (!rules?.length) return rules ?? [];
     for (const r of rules) {
-      if (wouldCreateLinkageCycle(layoutConfig.widgets, widgetId, r.targetWidgetId)) {
+      if (wouldCreateLinkageCycle(allWidgets, widgetId, r.targetWidgetId)) {
         message.error('联动不能形成环路');
         return null;
       }
@@ -80,6 +89,7 @@ export default function DesignerLinkagePanel({ widgetId, chart, linkageOutput = 
       <Form
         form={form}
         layout="vertical"
+        disabled={!canEdit}
         initialValues={{ rules: linkageOutput }}
         onValuesChange={(_, all) => {
           const raw = all.rules as LinkageRule[] | undefined;
@@ -120,7 +130,7 @@ export default function DesignerLinkagePanel({ widgetId, chart, linkageOutput = 
                       onChange={(targetId) => {
                         if (
                           targetId &&
-                          wouldCreateLinkageCycle(layoutConfig.widgets, widgetId, targetId)
+                          wouldCreateLinkageCycle(allWidgets, widgetId, targetId)
                         ) {
                           message.error('联动不能形成环路');
                           form.setFieldValue(['rules', field.name, 'targetWidgetId'], undefined);
@@ -154,6 +164,7 @@ export default function DesignerLinkagePanel({ widgetId, chart, linkageOutput = 
                 type="dashed"
                 size="small"
                 icon={<PlusOutlined />}
+                disabled={!canEdit}
                 onClick={() => {
                   add({
                     sourceWidgetId: widgetId,

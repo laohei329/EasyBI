@@ -182,6 +182,54 @@ export function flattenLayoutWidgets(layout: DashboardLayout): DashboardWidget[]
   });
 }
 
+/** 在根画布 / Tab 页签 / mobile 中按 id 查找 widget */
+export function findLayoutWidget(
+  layout: DashboardLayout,
+  widgetId: string | null | undefined,
+): DashboardWidget | undefined {
+  if (!widgetId) return undefined;
+  return flattenLayoutWidgets(layout).find((w) => w.id === widgetId);
+}
+
+/** 在 layout 任意画布中 patch 指定 widget（含 Tab 嵌套与 mobile） */
+export function patchWidgetInLayout(
+  layout: DashboardLayout,
+  widgetId: string,
+  patch: Partial<DashboardWidget>,
+): DashboardLayout {
+  const apply = (w: DashboardWidget): DashboardWidget =>
+    w.id === widgetId ? { ...w, ...patch } : w;
+
+  const mapTab = (w: DashboardWidget): DashboardWidget => {
+    if (w.type !== 'tab') return apply(w);
+    const cfg = (w.config ?? {}) as TabConfig;
+    return {
+      ...w,
+      config: {
+        ...cfg,
+        tabs: (cfg.tabs ?? []).map((tab) => ({
+          ...tab,
+          widgets: (tab.widgets ?? []).map(apply),
+        })),
+      },
+    };
+  };
+
+  const next: DashboardLayout = {
+    ...layout,
+    widgets: (layout.widgets ?? []).map(mapTab),
+  };
+
+  if (layout.mobile?.widgets?.length) {
+    next.mobile = {
+      ...layout.mobile,
+      widgets: layout.mobile.widgets.map(apply),
+    };
+  }
+
+  return next;
+}
+
 /** 移动端布局为空时回退桌面，避免设计器/查看器误显空白画布。 */
 export function normalizeLayoutMode(
   layout: DashboardLayout,

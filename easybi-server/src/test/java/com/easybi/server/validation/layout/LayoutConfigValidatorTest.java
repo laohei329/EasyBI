@@ -114,4 +114,43 @@ class LayoutConfigValidatorTest {
                 """);
         assertThrows(BizException.class, () -> LayoutConfigValidator.validate(layout));
     }
+
+    @Test
+    void rejectsLinkageWithMismatchedSourceWidgetId() throws Exception {
+        var layout = mapper.readTree("""
+                {"widgets":[
+                  {"id":"w1","type":"chart","refId":"c1","x":0,"y":0,"w":6,"h":6,
+                   "linkageOutput":[{"sourceWidgetId":"w2","sourceFieldId":"region","targetWidgetId":"w2","targetFieldId":"region"}]},
+                  {"id":"w2","type":"chart","refId":"c2","x":6,"y":0,"w":6,"h":6}
+                ]}
+                """);
+        assertThrows(BizException.class, () -> LayoutConfigValidator.validate(layout));
+    }
+
+    @Test
+    void rejectsLinkageWithInvalidTargetFieldId() throws Exception {
+        var layout = mapper.readTree("""
+                {"widgets":[
+                  {"id":"w1","type":"chart","refId":"c1","x":0,"y":0,"w":6,"h":6,
+                   "linkageOutput":[{"sourceWidgetId":"w1","sourceFieldId":"region","targetWidgetId":"w2","targetFieldId":"bad;field"}]},
+                  {"id":"w2","type":"chart","refId":"c2","x":6,"y":0,"w":6,"h":6}
+                ]}
+                """);
+        assertThrows(BizException.class, () -> LayoutConfigValidator.validate(layout));
+    }
+
+    @Test
+    void acceptsLinkageToTabNestedChart() throws Exception {
+        var layout = mapper.readTree("""
+                {"widgets":[
+                  {"id":"w1","type":"chart","refId":"c1","x":0,"y":0,"w":6,"h":6,
+                   "linkageOutput":[{"sourceWidgetId":"w1","sourceFieldId":"region","targetWidgetId":"w-nested","targetFieldId":"product"}]},
+                  {"id":"tab1","type":"tab","x":0,"y":6,"w":12,"h":8,
+                   "config":{"tabs":[{"key":"t1","label":"Tab1","widgets":[
+                     {"id":"w-nested","type":"chart","refId":"c2","x":0,"y":0,"w":6,"h":4}
+                   ]}]}}
+                ]}
+                """);
+        assertDoesNotThrow(() -> LayoutConfigValidator.validate(layout));
+    }
 }

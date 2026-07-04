@@ -1,4 +1,5 @@
-import type { ChartItem } from '../../../types/dashboard';
+import type { ChartItem, DashboardLayout, DashboardWidget } from '../../../types/dashboard';
+import { findLayoutWidget } from '../../../utils/dashboardLayoutUtils';
 
 export type LayoutWidgetLike = {
   id: string;
@@ -29,13 +30,13 @@ const NON_CHART_WIDGET_TYPES = new Set(['filter', 'text', 'tab', 'image', 'divid
 /** 右侧配置面板：由选中 widget 解析应展示的子面板类型 */
 export function resolveConfigPanelView(
   selectedWidgetId: string | null,
-  widgets: LayoutWidgetLike[],
+  layout: DashboardLayout,
   charts: ChartItem[],
 ): ConfigPanelResolution {
   if (!selectedWidgetId) {
     return { kind: 'none' };
   }
-  const widget = widgets.find((w) => w.id === selectedWidgetId);
+  const widget = findLayoutWidget(layout, selectedWidgetId);
   if (!widget) {
     return { kind: 'none' };
   }
@@ -74,11 +75,11 @@ export function resolveChartForWidget(
 
 export function resolveChart(
   widgetId: string | null,
-  widgets: LayoutWidgetLike[],
+  layout: DashboardLayout,
   charts: ChartItem[],
 ): ChartItem | undefined {
   if (!widgetId) return undefined;
-  const widget = widgets.find((x) => x.id === widgetId);
+  const widget = findLayoutWidget(layout, widgetId);
   if (!widget) return undefined;
   return resolveChartForWidget(widget, charts);
 }

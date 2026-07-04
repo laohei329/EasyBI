@@ -25,6 +25,19 @@ function widgetLabel(w: DashboardWidget): string {
   return cfg?.label ?? cfg?.title ?? cfg?.content?.slice(0, 12) ?? w.id;
 }
 
+import { normalizeLinkageFieldId } from './linkageRules';
+
+const LINKAGE_FIELD_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
+
+function validateLinkageFieldId(fieldId: string | undefined, label: string): string | null {
+  if (!fieldId?.trim()) return `${label}：须指定字段`;
+  const normalized = normalizeLinkageFieldId(fieldId.trim());
+  if (!LINKAGE_FIELD_PATTERN.test(normalized)) {
+    return `${label}：字段名格式无效`;
+  }
+  return null;
+}
+
 function validateLinkageRules(
   widget: DashboardWidget,
   widgets: DashboardWidget[],
@@ -35,6 +48,9 @@ function validateLinkageRules(
   for (let i = 0; i < rules.length; i++) {
     const r = rules[i];
     const prefix = `联动规则 ${i + 1}`;
+    if (r.sourceWidgetId?.trim() && r.sourceWidgetId !== widget.id) {
+      issues.push({ message: `${prefix}：sourceWidgetId 须与当前组件一致` });
+    }
     if (!r.targetWidgetId?.trim()) {
       issues.push({ message: `${prefix}：须指定目标图表` });
       continue;
@@ -42,8 +58,11 @@ function validateLinkageRules(
     if (!chartWidgetIds.has(r.targetWidgetId)) {
       issues.push({ message: `${prefix}：目标图表不存在或已删除` });
     }
-    if (!r.sourceFieldId?.trim()) {
-      issues.push({ message: `${prefix}：须指定源字段` });
+    const sourceFieldIssue = validateLinkageFieldId(r.sourceFieldId, `${prefix}（源字段）`);
+    if (sourceFieldIssue) issues.push({ message: sourceFieldIssue });
+    if (r.targetFieldId?.trim()) {
+      const targetFieldIssue = validateLinkageFieldId(r.targetFieldId, `${prefix}（目标字段）`);
+      if (targetFieldIssue) issues.push({ message: targetFieldIssue });
     }
     if (wouldCreateLinkageCycle(widgets, widget.id, r.targetWidgetId)) {
       issues.push({ message: `${prefix}：联动不能形成环路` });
