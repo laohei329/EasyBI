@@ -11,7 +11,6 @@ public record DashboardSaveRequest(
         @NotNull Integer version,
         @NotBlank String name,
         String description,
-        String categoryId,
         @NotNull JsonNode layoutConfig,
         JsonNode themeConfig,
         @Valid List<ChartDto> charts

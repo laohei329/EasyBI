@@ -9,7 +9,6 @@ public record DataSourceRequest(
         @NotBlank String sourceType,
         @NotNull @Valid DataSourceConfigDto config,
         Integer maxPoolSize,
-        Integer queryTimeoutMs,
-        String categoryId
+        Integer queryTimeoutMs
 ) {
 }

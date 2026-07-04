@@ -49,6 +49,8 @@ export interface ResourceAclDrawerProps {
   resourceType: ResourceAclType;
   resourceId: string;
   resourceLabel?: string;
+  /** 当前用户在该资源上的 manage ACL（API 字段 canResourceManage） */
+  resourceCanResourceManage?: boolean;
 }
 
 export default function ResourceAclDrawer({
@@ -57,26 +59,29 @@ export default function ResourceAclDrawer({
   resourceType,
   resourceId,
   resourceLabel,
+  resourceCanResourceManage = false,
 }: ResourceAclDrawerProps) {
+  const canOpen = open && resourceCanResourceManage;
+
   const queryClient = useQueryClient();
   const [form] = Form.useForm<ResourcePermissionRequest>();
   const subjectType = Form.useWatch('subjectType', form) as AclSubjectType | undefined;
 
   const queryKey = useMemo(
-    () => ['resource-permissions', resourceType, resourceId] as const,
+    () => queryKeys.resourcePermissions(resourceType, resourceId),
     [resourceType, resourceId],
   );
 
   const { data: list = [], isLoading, isError, error } = useQuery({
     queryKey,
     queryFn: () => listResourcePermissions(resourceType, resourceId),
-    enabled: open && !!resourceId,
+    enabled: canOpen && !!resourceId,
   });
 
   const { data: subjects } = useQuery({
-    queryKey: queryKeys.aclSubjects(),
-    queryFn: fetchAclSubjects,
-    enabled: open,
+    queryKey: queryKeys.aclSubjects(resourceType, resourceId),
+    queryFn: () => fetchAclSubjects(resourceType, resourceId),
+    enabled: canOpen,
     staleTime: 60_000,
   });
 
@@ -100,7 +105,7 @@ export default function ResourceAclDrawer({
   }, [subjects]);
 
   useEffect(() => {
-    if (open) {
+    if (canOpen) {
       form.setFieldsValue({
         resourceType,
         resourceId,
@@ -108,7 +113,7 @@ export default function ResourceAclDrawer({
         permission: 'view',
       });
     }
-  }, [open, resourceType, resourceId, form]);
+  }, [canOpen, resourceType, resourceId, form]);
 
   const grantMutation = useMutation({
     mutationFn: grantResourcePermission,
@@ -135,13 +140,13 @@ export default function ResourceAclDrawer({
     : `访问控制 — ${resourceType}`;
 
   return (
-    <Drawer title={title} open={open} onClose={onClose} width={560} destroyOnHidden>
+    <Drawer title={title} open={canOpen} onClose={onClose} width={560} destroyOnHidden>
       <Alert
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
         message="资源 ACL 说明"
-        description="管理员角色默认拥有全部资源权限。为非管理员用户或角色添加显式授权后，将按 ACL 规则限制访问（deny 优先）。"
+        description="仅系统管理员（内置 role-admin）可绕过资源 ACL（含 deny）。其他用户须在本页显式授权，deny 优先；资源已有 ACL 记录时，全局 manage/view 不能替代 allow。"
       />
       {isError && (
         <Typography.Text type="danger" style={{ display: 'block', marginBottom: 8 }}>

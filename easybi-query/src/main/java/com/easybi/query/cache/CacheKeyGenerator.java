@@ -29,27 +29,27 @@ public final class CacheKeyGenerator {
         }
     }
 
-    public static String generate(ChartQueryRequest request, String tenantId, String userId, String dataScopeHash,
+    public static String generate(ChartQueryRequest request, String userId, String dataScopeHash,
                                 String baseSqlHash, ObjectMapper mapper) {
         try {
-            String payload = tenantId + ":" + userId + ":" + dataScopeHash + ":" + baseSqlHash + ":"
+            String payload = userId + ":" + dataScopeHash + ":" + baseSqlHash + ":"
                     + request.datasetId() + ":"
                     + request.chartType() + ":"
                     + mapper.writeValueAsString(request.chartConfig());
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] digest = md.digest(payload.getBytes(StandardCharsets.UTF_8));
-            return "easybi:query:tenant:" + tenantId + ":ds:" + request.datasetId() + ":"
+            return "easybi:query:ds:" + request.datasetId() + ":"
                     + HexFormat.of().formatHex(digest).substring(0, 32);
         } catch (Exception e) {
             throw new IllegalStateException("Failed to generate cache key", e);
         }
     }
 
-    public static String datasetPrefix(String tenantId, String datasetId) {
-        return "easybi:query:tenant:" + tenantId + ":ds:" + datasetId + ":";
+    public static String datasetPrefix(String datasetId) {
+        return "easybi:query:ds:" + datasetId + ":";
     }
 
-    public static String tenantPrefix(String tenantId) {
-        return "easybi:query:tenant:" + tenantId + ":";
+    public static String queryPrefix() {
+        return "easybi:query:ds:";
     }
 }

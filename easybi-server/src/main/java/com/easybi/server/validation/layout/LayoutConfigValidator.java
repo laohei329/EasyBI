@@ -28,22 +28,56 @@ public final class LayoutConfigValidator {
             UrlSecurityValidator.validateOptionalHexColor(
                     layoutConfig.path("background").asText(null), "layoutConfig.background");
         }
+        if (layoutConfig.has("positionMode")) {
+            String positionMode = layoutConfig.path("positionMode").asText("");
+            if (!Set.of("grid", "free").contains(positionMode)) {
+                throw new BizException(400, "Invalid positionMode: " + positionMode);
+            }
+        }
         JsonNode widgets = layoutConfig.path("widgets");
         if (!widgets.isArray()) {
             throw new BizException(400, "layoutConfig.widgets must be an array");
         }
+        java.util.List<JsonNode> allWidgets = new java.util.ArrayList<>();
+        collectWidgetsDeep(widgets, allWidgets);
+        JsonNode mobileWidgets = layoutConfig.path("mobile").path("widgets");
+        if (!mobileWidgets.isMissingNode() && !mobileWidgets.isNull()) {
+            if (!mobileWidgets.isArray()) {
+                throw new BizException(400, "layoutConfig.mobile.widgets must be an array");
+            }
+            collectWidgetsDeep(mobileWidgets, allWidgets);
+        }
         java.util.Set<String> widgetIds = new java.util.HashSet<>();
         java.util.Set<String> chartWidgetIds = new java.util.HashSet<>();
-        for (JsonNode widget : widgets) {
+        for (JsonNode widget : allWidgets) {
             String id = requireText(widget, "id", "Widget id is required");
-            widgetIds.add(id);
+            if (!widgetIds.add(id)) {
+                throw new BizException(400, "Duplicate widget id: " + id);
+            }
             if ("chart".equals(widget.path("type").asText())) {
                 chartWidgetIds.add(id);
             }
             validateWidget(widget);
         }
+        for (JsonNode widget : allWidgets) {
+            validateWidgetReferences(widget, widgetIds, chartWidgetIds, allWidgets);
+        }
+    }
+
+    private static void collectWidgetsDeep(JsonNode widgets, java.util.List<JsonNode> out) {
+        if (!widgets.isArray()) {
+            return;
+        }
         for (JsonNode widget : widgets) {
-            validateWidgetReferences(widget, widgetIds, chartWidgetIds, widgets);
+            out.add(widget);
+            if ("tab".equals(widget.path("type").asText())) {
+                JsonNode tabs = widget.path("config").path("tabs");
+                if (tabs.isArray()) {
+                    for (JsonNode tab : tabs) {
+                        collectWidgetsDeep(tab.path("widgets"), out);
+                    }
+                }
+            }
         }
     }
 
@@ -57,6 +91,7 @@ public final class LayoutConfigValidator {
         requireNumber(widget, "y", "Widget y is required");
         requireNumber(widget, "w", "Widget w is required");
         requireNumber(widget, "h", "Widget h is required");
+        validateOptionalFreeRect(widget.path("free"));
 
         JsonNode config = widget.path("config");
         if (config.isMissingNode() || config.isNull()) {
@@ -114,8 +149,13 @@ public final class LayoutConfigValidator {
         for (JsonNode tab : tabs) {
             requireText(tab, "key", "Tab key is required");
             requireText(tab, "label", "Tab label is required");
-            if (!tab.path("widgetIds").isArray()) {
+            JsonNode widgetIds = tab.path("widgetIds");
+            if (!widgetIds.isMissingNode() && !widgetIds.isNull() && !widgetIds.isArray()) {
                 throw new BizException(400, "Tab widgetIds must be an array");
+            }
+            JsonNode nested = tab.path("widgets");
+            if (!nested.isMissingNode() && !nested.isNull() && !nested.isArray()) {
+                throw new BizException(400, "Tab widgets must be an array");
             }
         }
     }
@@ -131,7 +171,7 @@ public final class LayoutConfigValidator {
             JsonNode widget,
             java.util.Set<String> widgetIds,
             java.util.Set<String> chartWidgetIds,
-            JsonNode allWidgets) {
+            java.util.List<JsonNode> allWidgets) {
         String widgetId = widget.path("id").asText("");
         String type = widget.path("type").asText("");
 
@@ -178,7 +218,7 @@ public final class LayoutConfigValidator {
     private static void validateLinkageOutput(
             JsonNode widget,
             java.util.Set<String> chartWidgetIds,
-            JsonNode allWidgets) {
+            java.util.List<JsonNode> allWidgets) {
         JsonNode rules = widget.path("linkageOutput");
         if (!rules.isArray() || rules.isEmpty()) {
             return;
@@ -201,7 +241,7 @@ public final class LayoutConfigValidator {
         }
     }
 
-    private static boolean wouldCreateLinkageCycle(JsonNode allWidgets, String sourceId, String targetId) {
+    private static boolean wouldCreateLinkageCycle(java.util.List<JsonNode> allWidgets, String sourceId, String targetId) {
         if (sourceId.equals(targetId)) {
             return true;
         }
@@ -235,6 +275,20 @@ public final class LayoutConfigValidator {
             }
         }
         return false;
+    }
+
+    private static void validateOptionalFreeRect(JsonNode free) {
+        if (free.isMissingNode() || free.isNull()) {
+            return;
+        }
+        requireNumber(free, "left", "Widget free.left is required when free is set");
+        requireNumber(free, "top", "Widget free.top is required when free is set");
+        requireNumber(free, "width", "Widget free.width is required when free is set");
+        requireNumber(free, "height", "Widget free.height is required when free is set");
+        JsonNode zIndex = free.get("zIndex");
+        if (zIndex != null && !zIndex.isNull() && !zIndex.isNumber()) {
+            throw new BizException(400, "Widget free.zIndex must be a number");
+        }
     }
 
     private static String requireText(JsonNode node, String field, String message) {

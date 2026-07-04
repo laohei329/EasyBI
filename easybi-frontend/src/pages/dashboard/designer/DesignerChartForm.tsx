@@ -28,6 +28,7 @@ interface Props {
   selectionKey: string;
   datasetOptions: { value: string; label: string }[];
   previewQuery?: ChartQueryResult;
+  canEdit?: boolean;
   onChartChange: (patch: Partial<ChartItem>) => void;
 }
 
@@ -39,6 +40,7 @@ export default function DesignerChartForm({
   selectionKey,
   datasetOptions,
   previewQuery,
+  canEdit = true,
   onChartChange,
 }: Props) {
   const [form] = Form.useForm<{ charts: ChartItem[] }>();
@@ -173,6 +175,7 @@ export default function DesignerChartForm({
         form={form}
         datasetOptions={mergedDatasetOptions}
         previewQuery={previewQuery}
+        canEdit={canEdit}
         onAfterPatch={() => syncFromForm()}
       />
     </Form>

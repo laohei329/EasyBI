@@ -78,7 +78,6 @@ public class ExportService {
         chartQueryService.validateChartExportAccess(chartId);
         BiExportTask task = new BiExportTask();
         task.setId(UUID.randomUUID().toString());
-        task.setTenantId(userContextService.currentTenantId());
         task.setUserId(userContextService.currentUserId());
         task.setTaskType(TASK_TYPE_EXCEL);
         task.setResourceType(RESOURCE_TYPE_CHART);
@@ -97,7 +96,6 @@ public class ExportService {
     public List<ExportTaskResponse> listMyTasks() {
         Page<BiExportTask> page = new Page<>(1, 50);
         return exportTaskMapper.selectPage(page, new LambdaQueryWrapper<BiExportTask>()
-                        .eq(BiExportTask::getTenantId, userContextService.currentTenantId())
                         .eq(BiExportTask::getUserId, userContextService.currentUserId())
                         .orderByDesc(BiExportTask::getCreatedAt))
                 .getRecords()
@@ -147,7 +145,7 @@ public class ExportService {
         if (task == null || !ExportTaskStatus.PENDING.equals(task.getStatus())) {
             return;
         }
-        securityContextRunner.runAs(task.getUserId(), task.getTenantId(), () -> runExport(task));
+        securityContextRunner.runAs(task.getUserId(), () -> runExport(task));
     }
 
     /** 清理过期任务记录与本地文件。 */
@@ -235,7 +233,7 @@ public class ExportService {
     }
 
     private Path writeExportFile(BiExportTask task, byte[] bytes) throws IOException {
-        Path dir = Path.of(exportProperties.storageDir(), task.getTenantId());
+        Path dir = Path.of(exportProperties.storageDir(), "exports");
         Files.createDirectories(dir);
         Path file = dir.resolve(task.getId() + ".xlsx");
         Files.write(file, bytes);
@@ -274,7 +272,7 @@ public class ExportService {
             throw new BizException(404, "Export task not found");
         }
         if (!userContextService.currentUserId().equals(task.getUserId())
-                || !userContextService.currentTenantId().equals(task.getTenantId())) {
+                ) {
             throw new BizException(403, "Forbidden");
         }
         return task;

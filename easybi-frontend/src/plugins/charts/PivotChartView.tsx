@@ -7,7 +7,7 @@ import { toS2PivotDataCfg } from '../../utils/s2PivotData';
 import { ChartViewShell, chartQueryExtra } from './chartViewShell';
 import type { ChartViewProps } from './types';
 
-/** S2 与样式仅在渲染交叉表时按需加载（独立 chunk）。 */
+/** S2 与样式仅在渲染透视表时按需加载（独立 chunk）。 */
 const LazyPivotSheet = lazy(async () => {
   await import('@antv/s2/dist/s2.min.css');
   const { SheetComponent } = await import('@antv/s2-react');
@@ -113,7 +113,7 @@ export default function PivotChartView({ chart, data, embedded, showInlineTitle,
         embedded={embedded}
         extra={chartQueryExtra(data, showQueryMeta)}
       >
-        <Typography.Text type="danger">交叉表需配置行、列维度与度量</Typography.Text>
+        <Typography.Text type="danger">透视表需配置行、列维度与度量</Typography.Text>
       </ChartViewShell>
     );
   }

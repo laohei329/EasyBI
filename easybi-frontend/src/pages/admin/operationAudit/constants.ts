@@ -22,8 +22,12 @@ export const OPERATION_ACTION_OPTIONS = [
   { value: 'export.chart', label: '导出图表' },
   { value: 'permission.grant', label: '授权' },
   { value: 'permission.revoke', label: '撤销授权' },
-  { value: 'tenant.create', label: '创建租户' },
-  { value: 'tenant.update', label: '更新租户' },
+  { value: 'user.create', label: '创建用户' },
+  { value: 'user.update', label: '更新用户' },
+  { value: 'user.disable', label: '停用用户' },
+  { value: 'role.create', label: '创建角色' },
+  { value: 'role.update', label: '更新角色' },
+  { value: 'role.delete', label: '删除角色' },
 ];
 
 export const ACTION_LABELS: Record<string, string> = Object.fromEntries(
@@ -32,7 +36,6 @@ export const ACTION_LABELS: Record<string, string> = Object.fromEntries(
 
 export const RESOURCE_TYPE_OPTIONS = [
   { value: 'dashboard', label: 'dashboard' },
-  { value: 'tenant', label: 'tenant' },
   { value: 'user', label: 'user' },
   { value: 'dataset', label: 'dataset' },
   { value: 'datasource', label: 'datasource' },

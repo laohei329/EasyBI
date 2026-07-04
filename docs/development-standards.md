@@ -265,8 +265,7 @@ public record R<T>(int code, String message, T data) {
 | `pages/dashboard/designer/` | 设计器子面板（组件库、配置、主题、版本历史等） |
 | `pages/dataset/DatasetPage.tsx` | 数据集新建/编辑 |
 | `api/request.ts` | Axios + JWT 拦截器 |
-| `api/auth.ts` | 登录、刷新、`fetchLoginTenants` |
-| `api/tenant.ts` | `fetchTenants` / `createTenant` / `updateTenant`（勿重复封装 `/auth/tenants`） |
+| `api/auth.ts` | 登录、刷新、`fetchSession` |
 | `api/permission.ts` | 资源 ACL + `fetchAclSubjects` |
 | `constants/permissions.ts` | 与后端 `Permissions.java` 字符串一致 |
 
@@ -294,7 +293,7 @@ public record R<T>(int code, String message, T data) {
 | `/datasets` | 数据集管理（含编辑） |
 | `/dashboards` | 仪表盘列表（含新建） |
 | `/dashboards/:id` | 查看（`DashboardViewerPage`） |
-| `/dashboards/:id/design` | 拖拽设计器（`DashboardDesignerPage`，需 `dashboard:manage`） |
+| `/dashboards/:id/design` | 拖拽设计器（`DashboardDesignerPage`，需资源 edit ACL） |
 | `/dashboards/:id/edit` | **兼容重定向** → `/dashboards/:id/design`（`App.tsx` `RedirectEditToDesign`） |
 
 > **说明**：Phase 3.8 已删除 `DashboardEditPage.tsx`（旧表单编辑）；编辑统一在设计器完成。
@@ -336,10 +335,9 @@ public record R<T>(int code, String message, T data) {
   - 公开盘特例：未传 `widgetIds` 时，对「不允许的图表类型 / 未 publish_safe 数据集」仍**静默跳过**（不返回 error 项）；传了 `widgetIds`（如 Tab 可见集）则返回 `error`
 - 发布 / 轮换：`POST .../publish`、`POST .../publish-token/rotate`，body 可选 `expiresInDays`、`requireAuth`（→ `publish_config`）
 - 取消发布：`POST .../unpublish` 下线公开链接（保留 `publish_config` 供下次发布）
-- 数据集写：`PUT`/`DELETE /datasets/:id` 除角色 `dataset:manage` 外须通过资源 ACL（`requireDatasetManage`）
+- 数据集写：`PUT /datasets/:id` 进门 `dataset:view`，Service 须 `requireDatasetEdit`；`DELETE` 须 `requireDatasetManage`（全局 `*:manage` 或资源 ACL，见 architecture §10.5）
 - 数据集 `publishSafe`：匿名公开（`requireAuth=false`）时图表所用数据集须为 true
-- 读接口需 `datasource:view` / `dataset:view` / `dashboard:view`；写接口需对应 `*:manage` + 资源 ACL（见 architecture §10.5）
-- 登录租户列表：**仅** `api/auth.ts` → `GET /auth/tenants`；`api/tenant.ts` 仅平台管理（`platform:manage`）
+- 读接口需 `datasource:view` / `dataset:view` / `dashboard:view`；**写接口 Controller 多为 `*:view` 进门，真实 edit/manage 在 Service 强制（方案 A）** — 详见 architecture §10.5「Controller 进门 vs Service 写权限」
 
 ### 6.4 变更流程
 
@@ -366,7 +364,7 @@ easybi-server/src/main/resources/db/migration/<vendor>/
 
 - 文件名：`V{序号}__{snake_case描述}.sql`
 - 已发布脚本**不可修改**；修正只能新增版本
-- 新表带 `tenant_id DEFAULT 'default'`
+- V1 基线表**不含** `tenant_id`；新增业务表与 `db/migration/README.md` 保持一致
 
 ### 7.3 删除策略
 
@@ -441,6 +439,7 @@ METADATA_JDBC_PASSWORD=... FLYWAY_VENDOR=mysql bash scripts/ci-flyway.sh
 | 项 | Phase 1 要求 |
 |----|-------------|
 | 认证 | HttpOnly Cookie 会话；Access **30min** + Refresh **7d**；Access 含 jti，登出/改密/重登后旧 Access 失效 |
+| 会话同步 | 前端 `useAuthStore.syncSession`：路由切换时拉 `/auth/session` 刷新权限；**60s TTL 节流**（`SYNC_SESSION_TTL_MS`），403 时 `forceSyncSession` 忽略 TTL；`hydrate` / refresh 均失败时**强制登出**（不信任 localStorage 权限） |
 | CSRF | Double Submit Cookie（`XSRF-TOKEN` + `X-XSRF-TOKEN`）；login/refresh/public 除外；prod Cookie `SameSite=Strict` |
 | 白名单 | `/api/v1/auth/**`、`/api/v1/health`、`/actuator/health`、`/api/v1/public/**` |
 | 生效时机 | **Week 1 末**起业务 API 默认需登录（见开发计划） |

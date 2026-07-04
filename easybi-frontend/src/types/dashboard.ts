@@ -47,8 +47,10 @@ export interface FilterConfig {
 export interface TabPaneConfig {
   key: string;
   label: string;
-  /** 该页签下展示的 layout widget id 列表 */
-  widgetIds: string[];
+  /** 该页签下展示的 layout widget id 列表（旧模型：引用根画布组件） */
+  widgetIds?: string[];
+  /** Tab 子画布：页签内独立网格布局（新模型，与 widgetIds 二选一） */
+  widgets?: DashboardWidget[];
 }
 
 export interface TabConfig {
@@ -89,6 +91,20 @@ export type DashboardWidgetConfig =
   | WebConfig
   | Record<string, unknown>;
 
+/** 自由布局像素矩形（帆软自由模式） */
+export interface WidgetFreeRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  zIndex?: number;
+  /** 锁定宽高比（缩放时保持 width/height） */
+  lockAspectRatio?: boolean;
+  aspectRatio?: number;
+}
+
+export type DashboardPositionMode = 'grid' | 'free';
+
 export interface DashboardWidget {
   id: string;
   type: 'chart' | 'filter' | 'text' | string;
@@ -99,9 +115,13 @@ export interface DashboardWidget {
   h: number;
   minW?: number;
   minH?: number;
+  /** 自由模式像素定位；缺省时由 x/y/w/h 换算 */
+  free?: WidgetFreeRect;
   config?: DashboardWidgetConfig;
   linkageInput?: LinkageRule[];
   linkageOutput?: LinkageRule[];
+  /** 自由布局组件分组 id，同组联动移动 */
+  groupId?: string;
 }
 
 /** 仪表盘主题（持久化 bi_dashboard.theme_config） */
@@ -114,20 +134,41 @@ export interface DashboardThemeConfig {
 }
 
 export interface DashboardLayout {
+  /** 栅格 / 自由（像素）布局；缺省 grid */
+  positionMode?: DashboardPositionMode;
   grid: {
     cols: number;
     rowHeight: number;
     compactType?: 'vertical' | 'horizontal' | null;
     margin?: [number, number];
+    /** 设计器：显示栅格参考线 */
+    showGridLines?: boolean;
+    /** 保存时记录的设计画布宽度（px）；无 rowHeightRatio 时查看器按此宽度渲染 */
+    designWidth?: number;
+    /**
+     * 行高与列宽之比（rowHeightPx / colWidthPx），保存时写入。
+     * 查看/预览时按容器宽度等比缩放行高，使 w×h 栅格在不同屏宽下保持视觉比例。
+     */
+    rowHeightRatio?: number;
+    /** 自由模式拖拽步进（px），默认 5；按住 Ctrl/Cmd 为 1px */
+    moveUnit?: number;
+    /** 自由模式垂直对齐参考高度（设计视口 px），底对齐/垂直居中以此为准 */
+    designHeight?: number;
   };
   background?: string;
   widgets: DashboardWidget[];
+  /** 移动端独立布局（可选） */
+  mobile?: {
+    widgets: DashboardWidget[];
+    grid?: Partial<DashboardLayout['grid']>;
+  };
 }
 
 export interface ChartItem {
   id: string;
   widgetId: string;
-  datasetId: string;
+  /** 公开 metadata 响应可能不含 datasetId */
+  datasetId?: string;
   chartType: string;
   title?: string;
   config: ChartConfig;
@@ -137,7 +178,6 @@ export interface DashboardDetail {
   id: string;
   name: string;
   description?: string;
-  categoryId?: string | null;
   version: number;
   published?: boolean;
   /** 公开访问是否需登录 */
@@ -146,16 +186,27 @@ export interface DashboardDetail {
   layoutConfig: DashboardLayout;
   themeConfig?: DashboardThemeConfig;
   charts: ChartItem[];
+  /** 当前用户是否可编辑（设计/保存），由后端 ACL 判定 */
+  canEdit?: boolean;
+  /** @deprecated 使用 canEdit；兼容旧 API 响应 */
+  canManage?: boolean;
+  /** 当前用户是否可管理该资源（manage ACL：发布/删除/授权/回滚等） */
+  canResourceManage?: boolean;
 }
 
 export interface DashboardSummary {
   id: string;
   name: string;
   description?: string;
-  categoryId?: string | null;
   version: number;
   published?: boolean;
   publishRequireAuth?: boolean;
+  /** 当前用户是否可编辑（设计/保存） */
+  canEdit?: boolean;
+  /** @deprecated 使用 canEdit */
+  canManage?: boolean;
+  /** 当前用户是否可管理该资源（manage ACL：发布/删除/授权等） */
+  canResourceManage?: boolean;
 }
 
 export interface DashboardTrashSummary {
@@ -164,6 +215,8 @@ export interface DashboardTrashSummary {
   description?: string;
   version: number;
   deletedAt: string;
+  /** 当前用户是否可恢复/彻底删除（资源 manage ACL） */
+  canResourceManage?: boolean;
 }
 
 export interface PublishRequest {
@@ -181,17 +234,19 @@ export interface PublishResponse {
   publishTokenExpiresAt?: string | null;
 }
 
+export interface PublishReadiness {
+  issues: string[];
+}
+
 export interface DashboardCreateRequest {
   name: string;
   description?: string;
-  categoryId?: string | null;
 }
 
 export interface DashboardSaveRequest {
   version: number;
   name: string;
   description?: string;
-  categoryId?: string | null;
   layoutConfig: DashboardLayout;
   themeConfig?: DashboardThemeConfig;
   charts: ChartItem[];

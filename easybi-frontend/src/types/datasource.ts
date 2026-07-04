@@ -20,9 +20,12 @@ export interface DataSource {
   config: DataSourceConfig;
   maxPoolSize?: number;
   queryTimeoutMs?: number;
-  categoryId?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  /** 当前用户是否可编辑 */
+  canManage?: boolean;
+  /** 当前用户是否可管理该资源（manage ACL：删除/授权等） */
+  canResourceManage?: boolean;
 }
 
 export interface DataSourceRequest {
@@ -31,7 +34,6 @@ export interface DataSourceRequest {
   config: DataSourceConfig;
   maxPoolSize?: number;
   queryTimeoutMs?: number;
-  categoryId?: string | null;
 }
 
 export interface ConnectionTestResult {

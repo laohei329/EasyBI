@@ -31,6 +31,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -83,7 +84,7 @@ class AuthControllerMvcTest {
 
     private static AuthSessionResponse sampleSession() {
         return new AuthSessionResponse(
-                "Bearer", 1800, "admin", "Admin", "default",
+                "Bearer", 1800, "admin", "Admin",
                 List.of("admin"), List.of("dashboard:view"), false, List.of());
     }
 
@@ -124,10 +125,11 @@ class AuthControllerMvcTest {
     }
 
     @Test
-    void refresh_missingCookie_returns400() throws Exception {
+    void refresh_missingCookie_returnsEmptySession() throws Exception {
         mockMvc.perform(post("/api/v1/auth/refresh"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("refreshToken cookie is required"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data").isEmpty());
     }
 
     @Test
@@ -136,7 +138,7 @@ class AuthControllerMvcTest {
                 "admin", "admin", "",
                 List.of("admin"), List.of("role-admin"),
                 List.of("dashboard:manage"),
-                true, null, true, "default");
+                true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
 
@@ -165,10 +167,20 @@ class AuthControllerMvcTest {
 
     @Test
     void session_delegatesToAuthService() throws Exception {
-        when(authService.currentSession()).thenReturn(sampleSession());
+        when(authService.currentSession()).thenReturn(Optional.of(sampleSession()));
 
         mockMvc.perform(get("/api/v1/auth/session"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.username").value("admin"));
+    }
+
+    @Test
+    void session_withoutAuth_returnsEmptyData() throws Exception {
+        when(authService.currentSession()).thenReturn(Optional.empty());
+
+        mockMvc.perform(get("/api/v1/auth/session"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data").isEmpty());
     }
 }

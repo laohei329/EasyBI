@@ -24,7 +24,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 验证 {@link AuditedAspect} 在请求线程捕获 userId/tenantId/IP 并传入 {@link OperationAuditService}。
+ * 验证 {@link AuditedAspect} 在请求线程捕获 userId/IP 并传入 {@link OperationAuditService}。
  */
 @SpringBootTest(classes = AuditedAspectIntegrationTest.TestConfig.class)
 class AuditedAspectIntegrationTest {
@@ -50,12 +50,11 @@ class AuditedAspectIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        when(userContextService.currentTenantId()).thenReturn("tenant-a");
         when(userContextService.currentUserId()).thenReturn("user-42");
         AuditRequestContext.set("203.0.113.10", "JUnit");
         EasyBiUserDetails user = new EasyBiUserDetails(
                 "user-42", "tester", "", java.util.List.of("admin"), java.util.List.of(), java.util.List.of("dashboard:manage"),
-                true, null, true, "tenant-a");
+                true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
     }
@@ -70,15 +69,7 @@ class AuditedAspectIntegrationTest {
     void auditedMethod_passesActorAndRequestContext() {
         probeService.probe("dash-99");
 
-        verify(operationAuditService).logOperation(
-                eq("test.probe"),
-                eq("probe"),
-                eq("dash-99"),
-                eq(null),
-                eq(true),
-                eq(null),
-                eq("tenant-a"),
-                eq("user-42"),
+        verify(operationAuditService).logOperation(eq("test.probe"), eq("probe"), eq("dash-99"), eq(null), eq(true), eq(null), eq("user-42"),
                 eq("203.0.113.10"),
                 eq("JUnit"));
     }

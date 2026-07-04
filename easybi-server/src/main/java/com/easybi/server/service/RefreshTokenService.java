@@ -22,11 +22,10 @@ public class RefreshTokenService {
     }
 
     @Transactional
-    public void register(String jti, String userId, String tenantId, Instant expiresAt) {
+    public void register(String jti, String userId, Instant expiresAt) {
         BiRefreshToken entity = new BiRefreshToken();
         entity.setJti(jti);
         entity.setUserId(userId);
-        entity.setTenantId(tenantId != null ? tenantId : "default");
         entity.setExpiresAt(LocalDateTime.ofInstant(expiresAt, ZoneOffset.UTC));
         entity.setRevoked(false);
         entity.setCreatedAt(LocalDateTime.now());

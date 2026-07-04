@@ -2,7 +2,7 @@ import type { EChartsOption } from 'echarts';
 import { createElement } from 'react';
 import EChartsChartView from './EChartsChartView';
 import type { ChartPlugin } from './types';
-import type { ChartQueryResult, ComboChartConfig, ComboSeriesBinding, ChartType } from '../../types/chart';
+import type { ChartQueryResult, ComboChartConfig, ComboSeriesBinding } from '../../types/chart';
 import { applyEchartsStyle } from '../../utils/chartStyle';
 import { applyChartMarks } from '../../utils/chartMarks';
 import {

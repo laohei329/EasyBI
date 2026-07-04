@@ -15,11 +15,11 @@ import DashboardListPage from './pages/dashboard/DashboardListPage';
 import { PERMISSIONS } from './constants/permissions';
 import {
   AuthBootstrap,
+  DashboardDesignerRoute,
   DefaultHomeRedirect,
   PermissionRoute,
   ProtectedRoute,
   RedirectEditToDesign,
-  ResourceManageRoute,
 } from './routes/RouteGuards';
 
 const DataSourcePage = lazy(() => import('./pages/datasource/DataSourcePage'));
@@ -27,9 +27,9 @@ const DatasetPage = lazy(() => import('./pages/dataset/DatasetPage'));
 const DashboardDesignerPage = lazy(() => import('./pages/dashboard/DashboardDesignerPage'));
 const DashboardViewerPage = lazy(() => import('./pages/dashboard/DashboardViewerPage'));
 const PublicDashboardPage = lazy(() => import('./pages/dashboard/PublicDashboardPage'));
-const TenantAdminPage = lazy(() => import('./pages/admin/TenantAdminPage'));
+const UserAdminPage = lazy(() => import('./pages/admin/UserAdminPage'));
+const RoleAdminPage = lazy(() => import('./pages/admin/RoleAdminPage'));
 const OperationAuditPage = lazy(() => import('./pages/admin/OperationAuditPage'));
-const CategoriesPage = lazy(() => import('./pages/admin/CategoriesPage'));
 const ExportTasksPage = lazy(() => import('./pages/export/ExportTasksPage'));
 
 const queryClient = new QueryClient({
@@ -113,10 +113,12 @@ const router = createBrowserRouter([
                   {
                     path: 'design',
                     element: (
-                      <PermissionRoute permission={PERMISSIONS.DASHBOARD_MANAGE} resourceLabel="仪表盘设计">
-                        <LazyPage>
-                          <DashboardDesignerPage />
-                        </LazyPage>
+                      <PermissionRoute permission={PERMISSIONS.DASHBOARD_VIEW} resourceLabel="仪表盘设计">
+                        <DashboardDesignerRoute>
+                          <LazyPage>
+                            <DashboardDesignerPage />
+                          </LazyPage>
+                        </DashboardDesignerRoute>
                       </PermissionRoute>
                     ),
                   },
@@ -136,11 +138,21 @@ const router = createBrowserRouter([
             ],
           },
           {
-            path: '/admin/tenants',
+            path: '/admin/users',
             element: (
-              <PermissionRoute permission={PERMISSIONS.PLATFORM_MANAGE} resourceLabel="租户管理">
+              <PermissionRoute permission={PERMISSIONS.USER_MANAGE} resourceLabel="用户管理">
                 <LazyPage>
-                  <TenantAdminPage />
+                  <UserAdminPage />
+                </LazyPage>
+              </PermissionRoute>
+            ),
+          },
+          {
+            path: '/admin/roles',
+            element: (
+              <PermissionRoute permission={PERMISSIONS.ROLE_MANAGE} resourceLabel="角色管理">
+                <LazyPage>
+                  <RoleAdminPage />
                 </LazyPage>
               </PermissionRoute>
             ),
@@ -153,16 +165,6 @@ const router = createBrowserRouter([
                   <OperationAuditPage />
                 </LazyPage>
               </PermissionRoute>
-            ),
-          },
-          {
-            path: '/admin/categories',
-            element: (
-              <ResourceManageRoute>
-                <LazyPage>
-                  <CategoriesPage />
-                </LazyPage>
-              </ResourceManageRoute>
             ),
           },
           {
@@ -181,20 +183,13 @@ const router = createBrowserRouter([
     ],
   },
 ], {
-  future: {
-    v7_startTransition: true,
-    v7_relativeSplatPath: true,
-  },
 });
 
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ConfigProvider locale={zhCN}>
-        <RouterProvider
-          router={router}
-          future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-        />
+        <RouterProvider router={router} />
       </ConfigProvider>
     </QueryClientProvider>
   );

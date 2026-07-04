@@ -111,9 +111,11 @@
 └──────────────────────────────────────────────────┘
 ```
 
-### 1.3 多租户与工作空间（Phase 4+）
+### 1.3 多租户与工作空间（Phase 4+ 规划，当前 V1 未实现）
 
-企业部署场景下，元数据表统一增加 `tenant_id` 字段，实现租户级隔离：
+> **当前实现**：V1 基线 schema **不含** `tenant_id`、`bi_category` 与分类目录；权限为全局 RBAC + 资源 ACL。以下为企业版扩展参考，非现网行为。
+
+企业部署场景下，元数据表可增加 `tenant_id` 字段，实现租户级隔离：
 
 | 隔离维度 | 策略 |
 |----------|------|
@@ -139,7 +141,6 @@
 | `auth.login` | 登录（含失败） |
 | `dashboard.create/save/patchLayout/publish/rotatePublishToken/unpublish/rollback/delete/restore/purge` | 仪表盘生命周期与回收站 |
 | `permission.grant/revoke` | 资源 ACL |
-| `tenant.create/update` | 平台租户管理 |
 | `datasource.create/update/delete` · `dataset.create/update/delete` | 数据源 / 数据集写操作 |
 | `auth.refresh` · `export.chart` | 刷新令牌 · 图表 Excel 导出 |
 
@@ -150,7 +151,7 @@
 - 恢复：清空 `deleted_at`；彻底删除：删除 `bi_chart`、`bi_dashboard_version` 及 `bi_dashboard` 行
 - 定时：`easybi.dashboard.trash.retention-days`（默认 30）每日 purge 超期回收站条目
 
-**实现要点：** `AuditedAspect` 在 HTTP 请求线程同步捕获 `userId`、`tenantId`、`IP`、`User-Agent` 后传入异步落库，避免 `@Async` 丢失 `SecurityContext`。
+**实现要点：** `AuditedAspect` 在 HTTP 请求线程同步捕获 `userId`、`IP`、`User-Agent` 后传入异步落库，避免 `@Async` 丢失 `SecurityContext`。
 
 ---
 
@@ -295,27 +296,14 @@ public class ConnectionPoolManager {
 
 ### 3.2 数据库核心表设计
 
-> 建表顺序：分类 → 数据源 → 数据集 → 关联表 → 字段 → 仪表盘 → 图表 → 权限。  
-> **元数据库**：MySQL 8（utf8mb4）。**Flyway SSOT**：`easybi-server/src/main/resources/db/migration/<vendor>/`（V1 基线 / V2 租户+角色 / V3 演示；**Flyway 不插入用户**，dev 由 `DevSeedUserBootstrap` 补演示账号）。  
-> 下列 SQL 为**逻辑模型示意**；JSON 列、布尔列在 MySQL 中分别为 `JSON`、`TINYINT(1)`。
+> 建表顺序：数据源 → 数据集 → 关联表 → 字段 → 仪表盘 → 图表 → 权限。  
+> **元数据库**：MySQL 8（utf8mb4）。**Flyway SSOT**：`easybi-server/src/main/resources/db/migration/<vendor>/`（**V1** 基线 DDL + 演示种子 / **V2** `bi_resource_permission` 主体唯一约束；**Flyway 不插入用户**，dev 由 `DevSeedUserBootstrap` 补演示账号）。  
+> 下列 SQL 与 **V1 基线**一致；**不含** `tenant_id`、`bi_category` 与分类目录（企业版扩展见 §1.3）。
 
 ```sql
--- ==================== 分类管理 ====================
-CREATE TABLE bi_category (
-    id              VARCHAR(36) PRIMARY KEY,
-    tenant_id       VARCHAR(36) NOT NULL DEFAULT 'default',
-    name            VARCHAR(200) NOT NULL,
-    parent_id       VARCHAR(36),
-    category_type   VARCHAR(20) NOT NULL,   -- datasource | dataset | dashboard
-    sort_order      INT DEFAULT 0,
-    created_at      TIMESTAMP DEFAULT NOW()
-);
-CREATE INDEX idx_category_tenant_type ON bi_category (tenant_id, category_type);
-
 -- ==================== 数据源管理 ====================
 CREATE TABLE bi_data_source (
     id              VARCHAR(36) PRIMARY KEY,
-    tenant_id       VARCHAR(36) DEFAULT 'default',  -- MVP 默认 default，Phase 4 多租户
     name            VARCHAR(200) NOT NULL,
     source_type     VARCHAR(50) NOT NULL,
     config          JSON NOT NULL,
@@ -324,7 +312,6 @@ CREATE TABLE bi_data_source (
     sync_interval   INT DEFAULT 3600,
     last_sync_at    TIMESTAMP,
     schema_stale    BOOLEAN DEFAULT FALSE,
-    category_id     VARCHAR(36) REFERENCES bi_category(id),
     created_by      VARCHAR(36),
     created_at      TIMESTAMP DEFAULT NOW(),
     updated_at      TIMESTAMP DEFAULT NOW(),
@@ -334,17 +321,15 @@ CREATE TABLE bi_data_source (
 -- ==================== 数据集管理 ====================
 CREATE TABLE bi_dataset (
     id              VARCHAR(36) PRIMARY KEY,
-    tenant_id       VARCHAR(36) DEFAULT 'default',
     name            VARCHAR(200) NOT NULL,
     source_id       VARCHAR(36) REFERENCES bi_data_source(id),
-    dataset_type    VARCHAR(20) NOT NULL,   -- sql_query, table (MVP) | union (Phase 3) | join_model (Phase 3)
-    query_config    JSON NOT NULL,         -- 见下方 query_config 结构说明
-    cache_ttl       INT DEFAULT 300,        -- 缓存时间(秒), 0=不缓存
-    row_limit       INT DEFAULT 10000,      -- 最大行数限制
-    schema_snapshot JSON,                  -- 字段结构快照(白名单校验依据)
-    schema_stale    BOOLEAN DEFAULT FALSE,  -- 数据源元数据变更后需重新同步
-    publish_safe    BOOLEAN DEFAULT FALSE,  -- 允许在 requireAuth=false 公开仪表盘使用
-    category_id     VARCHAR(36) REFERENCES bi_category(id),
+    dataset_type    VARCHAR(20) NOT NULL,   -- sql_query, table | union | join_model
+    query_config    JSON NOT NULL,
+    cache_ttl       INT DEFAULT 300,
+    row_limit       INT DEFAULT 10000,
+    schema_snapshot JSON,
+    schema_stale    BOOLEAN DEFAULT FALSE,
+    publish_safe    BOOLEAN DEFAULT FALSE,  -- requireAuth=false 公开盘图表数据集须为 true
     description     TEXT,
     created_by      VARCHAR(36),
     created_at      TIMESTAMP DEFAULT NOW(),
@@ -352,7 +337,6 @@ CREATE TABLE bi_dataset (
 );
 
 CREATE INDEX idx_dataset_source ON bi_dataset(source_id);
-CREATE INDEX idx_dataset_category ON bi_dataset(category_id);
 
 -- ==================== 数据集 Join 关联 (join_model 类型) ====================
 CREATE TABLE bi_dataset_relation (
@@ -397,19 +381,17 @@ CREATE INDEX idx_field_dataset ON bi_dataset_field(dataset_id);
 -- ==================== 仪表盘 (须在 bi_chart 之前创建) ====================
 CREATE TABLE bi_dashboard (
     id              VARCHAR(36) PRIMARY KEY,
-    tenant_id       VARCHAR(36) DEFAULT 'default',
     name            VARCHAR(200) NOT NULL,
     description     TEXT,
     layout_config   JSON NOT NULL,         -- 布局 SSOT，见 5.3 节 schema
     theme_config    JSON,
     auto_refresh    INT DEFAULT 0,
     is_published    BOOLEAN DEFAULT FALSE,
-    publish_token   VARCHAR(64),            -- 公开访问 Token (UUID, Phase 3)
-    publish_token_expires_at DATETIME,     -- 公开链接过期时间，NULL=永不过期 (Flyway V21)
+    publish_token   VARCHAR(64),
+    publish_token_expires_at DATETIME,     -- NULL=永不过期
     publish_config  JSON,                  -- {"requireAuth": false} 见 10.6
     publish_url     VARCHAR(500),
-    category_id     VARCHAR(36) REFERENCES bi_category(id),
-    permission_type VARCHAR(20) DEFAULT 'private', -- private, shared, public
+    permission_type VARCHAR(20) DEFAULT 'private',
     version         INT DEFAULT 1,
     created_by      VARCHAR(36),
     created_at      TIMESTAMP DEFAULT NOW(),
@@ -450,25 +432,21 @@ CREATE INDEX idx_chart_dashboard ON bi_chart(dashboard_id);
 -- ==================== 权限管理 (多角色 RBAC) ====================
 CREATE TABLE bi_role (
     id              VARCHAR(36) PRIMARY KEY,
-    tenant_id       VARCHAR(36) DEFAULT 'default',
-    name            VARCHAR(100) NOT NULL,
+    name            VARCHAR(100) NOT NULL UNIQUE,
     description     TEXT,
     permissions     JSON NOT NULL,         -- ["dashboard:view", "datasource:manage", ...]
-    created_at      TIMESTAMP DEFAULT NOW(),
-    UNIQUE(tenant_id, name)
+    created_at      TIMESTAMP DEFAULT NOW()
 );
 
 CREATE TABLE bi_user (
     id              VARCHAR(36) PRIMARY KEY,
-    tenant_id       VARCHAR(36) DEFAULT 'default',
-    username        VARCHAR(100) NOT NULL,
+    username        VARCHAR(100) NOT NULL UNIQUE,
     password_hash   VARCHAR(255) NOT NULL,
     display_name    VARCHAR(200),
     data_scope      JSON,                  -- 行级权限，见 10.4 节 Schema
     status          VARCHAR(20) DEFAULT 'active',
     last_login_at   TIMESTAMP,
-    created_at      TIMESTAMP DEFAULT NOW(),
-    UNIQUE(tenant_id, username)
+    created_at      TIMESTAMP DEFAULT NOW()
 );
 
 CREATE TABLE bi_user_role (
@@ -479,13 +457,13 @@ CREATE TABLE bi_user_role (
 
 CREATE TABLE bi_resource_permission (
     id              VARCHAR(36) PRIMARY KEY,
-    tenant_id       VARCHAR(36) DEFAULT 'default',
     resource_type   VARCHAR(50) NOT NULL,   -- dashboard | dataset | datasource
     resource_id     VARCHAR(36) NOT NULL,
     subject_type    VARCHAR(20) NOT NULL,   -- user | role
     subject_id      VARCHAR(36) NOT NULL,
     permission      VARCHAR(50) NOT NULL,   -- view | edit | manage | deny
-    created_at      TIMESTAMP DEFAULT NOW()
+    created_at      TIMESTAMP DEFAULT NOW(),
+    UNIQUE(resource_type, resource_id, subject_type, subject_id)  -- Flyway V2
 );
 
 CREATE INDEX idx_resource_perm ON bi_resource_permission(resource_type, resource_id);
@@ -503,7 +481,6 @@ CREATE TABLE bi_dashboard_version (
 -- ==================== 查询历史与审计 ====================
 CREATE TABLE bi_query_log (
     id              VARCHAR(36) PRIMARY KEY,
-    tenant_id       VARCHAR(36) DEFAULT 'default',
     user_id         VARCHAR(36),
     chart_id        VARCHAR(36),
     dataset_id      VARCHAR(36),
@@ -519,12 +496,10 @@ CREATE TABLE bi_query_log (
 
 CREATE INDEX idx_query_log_user ON bi_query_log(user_id);
 CREATE INDEX idx_query_log_time ON bi_query_log(created_at);
-CREATE INDEX idx_query_log_tenant_time ON bi_query_log(tenant_id, created_at);
 
--- ==================== 操作审计 (Phase 4, Flyway V18+) ====================
+-- ==================== 操作审计 ====================
 CREATE TABLE bi_audit_log (
     id              VARCHAR(36) PRIMARY KEY,
-    tenant_id       VARCHAR(36) NOT NULL DEFAULT 'default',
     user_id         VARCHAR(36),
     action          VARCHAR(64) NOT NULL,   -- auth.login / dashboard.delete / dashboard.save ...
     resource_type   VARCHAR(50),
@@ -537,13 +512,11 @@ CREATE TABLE bi_audit_log (
     created_at      DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX idx_audit_tenant_time ON bi_audit_log (tenant_id, created_at);
 CREATE INDEX idx_audit_action ON bi_audit_log (action);
 
--- ==================== 异步导出任务 (Phase 3) ====================
+-- ==================== 异步导出任务 ====================
 CREATE TABLE bi_export_task (
     id              VARCHAR(36) PRIMARY KEY,
-    tenant_id       VARCHAR(36) DEFAULT 'default',
     user_id         VARCHAR(36) NOT NULL,
     task_type       VARCHAR(20) NOT NULL,   -- pdf | excel | csv
     resource_type   VARCHAR(20) NOT NULL,   -- dashboard | chart
@@ -886,8 +859,10 @@ interface DesignerHistory {
 **Cache Key 组成：**
 
 ```
-easybi:query:{tenantId}:{datasetId}:{chartConfigHash}:{filterHash}:{userDataScopeHash}
+easybi:query:{datasetId}:{chartConfigHash}:{filterHash}:{userDataScopeHash}
 ```
+
+> V1 无 `tenantId` 维度；Phase 4+ 多租户可在 Key 前追加 `{tenantId}:`（见 §1.3）。
 
 ### 6.3 缓存失效策略
 
@@ -1233,19 +1208,19 @@ easybi-frontend/
     ├── api/                              # 接口层 + Query Key 工厂 ⭐
     │   ├── request.ts                    # Axios + Cookie/JWT 拦截器
     │   ├── queryKeys.ts                  # TanStack Query key + invalidate* helper ⭐
-    │   ├── auth.ts / tenant.ts
+    │   ├── auth.ts
+    │   ├── user.ts / role.ts
     │   ├── datasource.ts / dataset.ts
     │   ├── dashboard.ts / publicDashboard.ts
     │   ├── query.ts                      # 单图/批量查询
     │   ├── export.ts / audit.ts
-    │   ├── categories.ts / permission.ts
+    │   ├── permission.ts
     │   └── ...
     │
     ├── hooks/
     │   ├── useDashboardRuntime.ts        # 查看器/公开页：筛选、queryBody、queryMap ⭐
     │   ├── useDashboardWebSocket.ts      # STOMP 订阅仪表盘变更
     │   ├── useDesignerSelectors.ts       # 设计器 useShallow 分片 selector ⭐
-    │   ├── useCategoryNameMap.ts
     │   ├── useFilterFieldValues.ts
     │   └── useChartPreview.ts            # 遗留预览（设计器已优先 queryMap）
     │
@@ -1275,7 +1250,6 @@ easybi-frontend/
     │   │           ├── staticGridWidgets.tsx  # text/image/divider/web/tab/filter
     │   │           └── chartGridWidget.tsx    # 图表 + 下钻 + ChartWidget
     │   ├── query/QueryErrorAlert.tsx
-    │   ├── CategorySelect.tsx
     │   ├── ResourceAclDrawer.tsx
     │   ├── ResizablePanel.tsx
     │   └── NoPermissionCard.tsx
@@ -1327,8 +1301,8 @@ easybi-frontend/
         │   └── ExportTasksPage.tsx
         │
         └── admin/
-            ├── CategoriesPage.tsx
-            ├── TenantAdminPage.tsx
+            ├── UserAdminPage.tsx
+            ├── RoleAdminPage.tsx
             ├── OperationAuditPage.tsx    # 编排层（Tabs + 查询）
             └── operationAudit/           # 审计页拆分 ⭐
                 ├── constants.ts          # 操作类型、formatAuditRange
@@ -1863,18 +1837,76 @@ PermissionGuard 将 rules 转为 SQL WHERE 片段，字段名须在 `schema_snap
 3. bi_resource_permission (view/edit/manage) → 覆盖角色默认 permissions
 4. bi_role.permissions (功能权限) → dashboard:view / dataset:edit 等
 5. data_scope (行级) → 注入 QueryEngine（admin 与匿名公开访问除外，见 10.6）
-6. permission_type=public 的仪表盘 → 登录用户默认可 view
+6. permission_type=public 的已发布仪表盘 → 无 ACL 时登录用户默认可 view；**已配置 ACL 时仍须显式 allow**
 ```
 
 冲突规则：**deny > allow**；无 ACL 记录时回退到角色 permissions。
 
-**资源写操作（与列表/读分离）：**
+**Service 层资源写操作（与读分离）：**
 
-| 资源 | 读 | 写（update/delete） |
-|------|-----|---------------------|
-| dashboard | `requireDashboardView` / 列表过滤 | `requireDashboardManage` |
-| datasource | `requireDataSourceView` | `requireDataSourceManage` |
-| dataset | `requireDatasetView` | `requireDatasetManage`（与 datasource 对称） |
+| 资源 | 读 | 编辑（save/update/preview 等） | 管理（publish/delete/ACL 等） |
+|------|-----|-------------------------------|------------------------------|
+| dashboard | `requireDashboardView` / 列表过滤 | `requireDashboardEdit` | `requireDashboardManage` |
+| datasource | `requireDataSourceView` | `requireDataSourceEdit` | `requireDataSourceManage` |
+| dataset | `requireDatasetView` | `requireDatasetEdit` | `requireDatasetManage` |
+
+无资源 ACL 记录时，上表 edit/manage 列回退到全局 `*:manage` 角色权限；**已配置 ACL 时须满足对应级别的 allow**，不能单靠全局 `*:view` 越权。
+
+**Controller 进门 vs Service 写权限（方案 A，刻意保留）：**
+
+REST Controller 上的 `@RequirePermission` / `@RequireAclManage` 只表示**全局 RBAC 最低进门**，不等同于「该 HTTP 方法的真实写权限」。细粒度判定在 Service（`DashboardAccessPolicy`、`DatasetService`、`ResourceAccessService` 等）。
+
+```
+请求 → Controller（全局 *:view 或 *:manage 进门）
+     → Service（按资源 ID 查 ACL：edit / manage，或回退全局 *:manage）
+     → 403 若未授权
+```
+
+典型映射（**以 Service 为准**）：
+
+| HTTP | Controller 注解 | Service 校验 |
+|------|-----------------|--------------|
+| `GET /dashboards/:id` | `dashboard:view` | `requireDashboardRead` |
+| `PUT /dashboards/:id`（保存） | `dashboard:view` | `requireDashboardEdit` |
+| `POST /dashboards/:id/publish` | `dashboard:view` | `requireDashboardManage` |
+| `POST /dashboards`（新建） | `dashboard:manage` | 无既有资源 ACL，进门即须全局 manage |
+| `PUT /datasets/:id` | `dataset:view` | `requireDatasetEdit` |
+| `DELETE /datasets/:id` | `dataset:view` | `requireDatasetManage` |
+| `POST /datasets`（新建） | `dataset:manage` | 另须目标数据源 `requireDataSourceEdit` |
+
+**为何不把写接口 Controller 注解统一改成 `*:manage`？**
+
+支持「**仅资源 ACL 的协作者**」：用户全局只有 `dashboard:view`（或 `dataset:view`），但对某条资源被授予 `edit` ACL 时，仍应能保存该仪表盘/数据集。若在 Controller 层要求全局 `*:manage`，会在进入 Service 前直接 403，破坏 Phase 3 资源授权模型。
+
+**安全性：** Controller 的 `*:view` 进门**不能**单独授予写权限。仅有全局 view、且无资源 edit/manage ACL 的用户，在 Service 层会回退要求 `*:manage` 并拒绝。审计写接口时应检查 Service 调用链，而非仅看 Controller 注解。
+
+若未来要在 Controller 层也表达资源级写权限，需新增解析路径参数并查 ACL 的注解（如 `@RequireResourceWrite`），与 Service 逻辑重复，当前未采用。
+
+**ACL 管理 API 与 subjects 目录收窄（`AclDirectoryService`）：**
+
+资源 ACL 的 `list` / `grant` / `revoke` 在 Controller 使用 `@RequireAclManage`，Aspect 解析 `resourceType` + `resourceId` 后调用 `requireResourceManage`（与 `ResourcePermissionService` 一致），**不再要求**全局 `dashboard:manage` 等即可管理「仅拥有资源 manage ACL」的资源。
+
+`GET /api/v1/permissions/subjects` 供授权抽屉下拉选择主体，鉴权在 Service（Controller 无额外注解）：
+
+| 调用方式 | 门槛 | 返回 users | 返回 roles |
+|----------|------|------------|------------|
+| 无 `resourceId` | 任一全局 `*:manage` | 全部 active 用户 | 全部角色 |
+| 带 `resourceType` + `resourceId` | 该资源 `requireResourceManage` | 见下表 | 见下表 |
+
+带 `resourceId` 时的列表策略（在 manage 门槛通过后）：
+
+| 调用方 | users | roles |
+|--------|-------|-------|
+| admin，或持有该资源类型全局 `*:manage` | 全部 active 用户 | 全部角色 |
+| **仅**资源 manage ACL（无全局 manage） | 该资源 `bi_resource_permission` 上 **已有** `subject_type=user` 的主体 | 该资源 ACL 上 **已有** `subject_type=role` 的主体 **∪** 当前登录用户所属角色 |
+
+设计取舍：
+
+- **用户**含 PII，资源级 owner **不得**枚举全库用户；只能看到本资源上已出现过 user 主体（撤销/改级时仍有标签）。
+- **角色**为组织元数据、敏感度低于用户；资源 owner 须能向**自己所在角色**授 ACL（常见「给本组角色开权限」），故在 ACL 已有角色之外并入 `caller.roleIds`。
+- 若需向**从未出现在本资源 ACL 且非本人所属**的角色授权，须由 admin 或持有全局 `*:manage` 的操作者代授。
+
+前端：`ResourceAclDrawer` 打开时请求 `GET /permissions/subjects?resourceType=&resourceId=`；`canOpen` 仅依赖 API 字段 `canResourceManage`（不再要求全局 `*:manage`）。
 
 前端：`/datasets` 表单 `publishSafe`；仪表盘发布弹窗 `requireAuth` ↔ 上表 `publish_config` / `bi_dataset.publish_safe`。
 
@@ -2028,7 +2060,7 @@ Phase 4 (高级特性 - 按需)
 ├── ClickHouse / Hive 适配器
 ├── WebSocket 实时推送 (/ws, STOMP, JWT + publishToken) ✅
 ├── 同环比 quick_calc (ResultTransformer 二次计算)
-├── 多租户 tenant_id 隔离 + bi_tenant + 租户 bootstrap ✅
+├── 多租户 tenant_id 隔离 + bi_tenant + 租户 bootstrap（未实现，见 §1.3）
 ├── 操作/查询审计 bi_audit_log + bi_query_log + /audit/* ✅
 ├── CDC 缓存失效 (可选插件)
 ├── K8s 部署 + OpenTelemetry 链路追踪
@@ -2089,7 +2121,7 @@ Phase 4 (高级特性 - 按需)
 | 3 | **ChartPlugin 注册表** | 新增图表注册 plugin，validate + buildOption 一体化 |
 | 4 | **统一 ChartConfig** | ER/DDL/TS/Java 四套模型对齐 dimensions/measures/series |
 | 5 | **组件联动** | 有向图管理拓扑，DFS 环检测，Cross-Filtering |
-| 6 | **三级缓存** | L1 浏览器 → L2 Redis → L3 Caffeine，Key 含 tenant + dataScope |
+| 6 | **三级缓存** | L1 浏览器 → L2 Redis → L3 Caffeine，Key 含 dataScope（V1 无 tenant 维度） |
 | 7 | **layout_config SSOT** | 布局/联动/筛选 Widget 统一存储，消除双轨 |
 
 ---
@@ -2101,7 +2133,7 @@ Phase 4 (高级特性 - 按需)
 | 类别 | v1.0 问题 | v1.1 优化 |
 |------|-----------|-----------|
 | **术语** | ODS/DWD/DWS/ADS 与数仓混淆 | 改为 Presentation / Semantic / Connectivity 三层 |
-| **DDL** | bi_chart 先于 bi_dashboard 创建 | 修正建表顺序，补充 category/relation/ACL 表 |
+| **DDL** | bi_chart 先于 bi_dashboard 创建 | 修正建表顺序，补充 relation/ACL 表（V1 无 bi_category） |
 | **模型** | x_axis/y_axis 与 dimensions/measures 不一致 | 全文档统一 ChartConfig schema |
 | **权限** | 单 role_id，无资源 ACL | bi_user_role 多角色 + bi_resource_permission |
 | **查询** | 缺少权限注入与 join_model 解析 | PermissionGuard + SemanticResolver 管道 |
@@ -2158,7 +2190,7 @@ PermissionGuard 设计       @antv/s2 透视表           CDC 缓存失效
 | **发布** | publish_url 无安全设计 | publish_token + 10.6 公开访问 |
 | **union** | 无表结构 | query_config.queries[] 结构 |
 | **chart_type** | 与 config.chartType 可能冲突 | chart_type 权威 + 保存校验 |
-| **tenant_id** | MVP 行为未定义 | DEFAULT 'default' |
+| **tenant_id** | V1 未实现 | 见 §1.3 Phase 4+ 规划 |
 | **软删除** | 无 | deleted_at (数据源/仪表盘) |
 
 ### 16.2 Phase 1 开工就绪度
@@ -2193,7 +2225,6 @@ PermissionGuard 设计       @antv/s2 透视表           CDC 缓存失效
 | **SemanticResolver** | MVP 无伪代码 | 6.8 sql/table 实现 |
 | **并发限流** | QueryEngine 未接入 | 6.9 `QueryConcurrencyLimiter` + `ChartQueryExecutor` |
 | **异步导出** | 无持久化表 | bi_export_task DDL |
-| **tenant_id** | 部分表无 DEFAULT | resource_permission / query_log 补齐 |
 
 ### 17.2 Phase 1 开工就绪度
 

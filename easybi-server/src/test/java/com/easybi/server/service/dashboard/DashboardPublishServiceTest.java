@@ -2,6 +2,8 @@ package com.easybi.server.service.dashboard;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.easybi.common.exception.BizException;
+import com.easybi.server.dto.ChartDto;
+import com.easybi.server.dto.PublishReadinessCheckRequest;
 import com.easybi.server.dto.PublishRequest;
 import com.easybi.server.dto.PublishResponse;
 import com.easybi.server.dto.VersionResponse;
@@ -12,6 +14,7 @@ import com.easybi.server.mapper.BiChartMapper;
 import com.easybi.server.mapper.BiDashboardMapper;
 import com.easybi.server.mapper.BiDatasetMapper;
 import com.easybi.server.security.DashboardAccessPolicy;
+import com.easybi.server.service.query.ChartQuerySupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -22,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -46,6 +50,8 @@ class DashboardPublishServiceTest {
     BiDashboardMapper dashboardMapper;
     @Mock
     BiChartMapper chartMapper;
+    @Mock
+    ChartQuerySupport chartQuerySupport;
 
     @InjectMocks
     DashboardPublishService publishService;
@@ -72,17 +78,40 @@ class DashboardPublishServiceTest {
         BiDashboard dashboard = unpublishedDashboard("dash-1");
         BiChart chart = new BiChart();
         chart.setDatasetId("ds-1");
+        chart.setChartType("bar");
         BiDataset dataset = new BiDataset();
         dataset.setPublishSafe(0);
 
         when(dashboardAccessPolicy.requireManage("dash-1")).thenReturn(dashboard);
         when(support.chartMapper()).thenReturn(chartMapper);
         when(chartMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(chart));
+        when(support.objectMapper()).thenReturn(new com.fasterxml.jackson.databind.ObjectMapper());
+        when(chartQuerySupport.resolveChartType(eq("bar"), any())).thenReturn("bar");
         when(datasetMapper.selectById("ds-1")).thenReturn(dataset);
 
         BizException ex = assertThrows(BizException.class,
                 () -> publishService.publish("dash-1", new PublishRequest(null, false)));
         assertEquals(400, ex.getCode());
+        verify(dashboardMapper, never()).updateById(any(BiDashboard.class));
+    }
+
+    @Test
+    void publish_anonymousWithTableChart_rejects() {
+        BiDashboard dashboard = unpublishedDashboard("dash-1");
+        BiChart chart = new BiChart();
+        chart.setDatasetId("ds-1");
+        chart.setChartType("table");
+
+        when(dashboardAccessPolicy.requireManage("dash-1")).thenReturn(dashboard);
+        when(support.chartMapper()).thenReturn(chartMapper);
+        when(chartMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(chart));
+        when(support.objectMapper()).thenReturn(new com.fasterxml.jackson.databind.ObjectMapper());
+        when(chartQuerySupport.resolveChartType(eq("table"), any())).thenReturn("table");
+
+        BizException ex = assertThrows(BizException.class,
+                () -> publishService.publish("dash-1", new PublishRequest(null, false)));
+        assertEquals(400, ex.getCode());
+        assertTrue(ex.getMessage().contains("表格"));
         verify(dashboardMapper, never()).updateById(any(BiDashboard.class));
     }
 
@@ -139,6 +168,57 @@ class DashboardPublishServiceTest {
         assertNotNull(captor.getValue().getPublishTokenExpiresAt());
         verify(support).notifyDashboardUpdated(dashboard, "rotatePublishToken");
         verify(versionService, never()).saveVersionSnapshot(any());
+    }
+
+    @Test
+    void publishReadiness_anonymousWithTableChart_returnsIssue() {
+        BiDashboard dashboard = unpublishedDashboard("dash-1");
+        BiChart chart = new BiChart();
+        chart.setId("c1");
+        chart.setChartType("table");
+        chart.setTitle("Sales Table");
+        BiDataset dataset = new BiDataset();
+        dataset.setPublishSafe(1);
+
+        when(dashboardAccessPolicy.requireManage("dash-1")).thenReturn(dashboard);
+        when(support.chartMapper()).thenReturn(chartMapper);
+        when(chartMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(chart));
+        when(support.objectMapper()).thenReturn(new com.fasterxml.jackson.databind.ObjectMapper());
+        when(chartQuerySupport.resolveChartType(eq("table"), any())).thenReturn("table");
+
+        var response = publishService.getPublishReadiness("dash-1", false);
+
+        assertEquals(1, response.issues().size());
+        assertTrue(response.issues().get(0).contains("表格"));
+    }
+
+    @Test
+    void publishReadiness_requireAuthTrue_returnsEmpty() {
+        BiDashboard dashboard = unpublishedDashboard("dash-1");
+        when(dashboardAccessPolicy.requireManage("dash-1")).thenReturn(dashboard);
+
+        var response = publishService.getPublishReadiness("dash-1", true);
+
+        assertTrue(response.issues().isEmpty());
+        verify(chartMapper, never()).selectList(any());
+    }
+
+    @Test
+    void checkPublishReadiness_draftTableChart_returnsIssue() {
+        BiDashboard dashboard = unpublishedDashboard("dash-1");
+        var om = new com.fasterxml.jackson.databind.ObjectMapper();
+        ChartDto chart = new ChartDto(
+                "c1", "w1", "ds-1", "table", "Draft Table", om.createObjectNode());
+
+        when(dashboardAccessPolicy.requireManage("dash-1")).thenReturn(dashboard);
+        when(chartQuerySupport.resolveChartType(eq("table"), any())).thenReturn("table");
+
+        var response = publishService.checkPublishReadiness(
+                "dash-1", new PublishReadinessCheckRequest(false, List.of(chart)));
+
+        assertFalse(response.issues().isEmpty());
+        assertTrue(response.issues().get(0).contains("表格"));
+        verify(chartMapper, never()).selectList(any());
     }
 
     private static BiDashboard unpublishedDashboard(String id) {

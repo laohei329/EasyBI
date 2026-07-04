@@ -48,7 +48,8 @@
 ## 能力概览（MVP+）
 
 - 数据源 / 数据集 / 仪表盘（拖拽设计器、版本回滚、回收站）
-- 资源 ACL（仪表盘 / 数据集 / 数据源）、操作与查询审计（`/admin/audit`）
+- 资源 ACL（仪表盘 / 数据集 / 数据源）、操作与查询审计（`/admin/audit`）  
+  **仅系统管理员**（内置 `role-admin`）可绕过资源 ACL；其余用户须在资源上配置显式授权（deny 优先）。
 - 公开发布（`requireAuth`、链接过期、`publishSafe` 数据集白名单）
 - 多租户平台管理（`platform:manage`）
 - **prod**：Redis 必填；反代需配置 `EASYBI_TRUSTED_PROXIES`（CIDR）

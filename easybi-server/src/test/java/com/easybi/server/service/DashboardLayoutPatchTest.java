@@ -12,6 +12,7 @@ import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.UserContextService;
 import com.easybi.server.realtime.DashboardEventPublisher;
 import com.easybi.server.service.dashboard.DashboardCrudService;
+import com.easybi.server.service.dashboard.DashboardPublishService;
 import com.easybi.server.service.dashboard.DashboardSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -52,11 +53,11 @@ class DashboardLayoutPatchTest {
     @Mock
     PublishedDashboardAccess publishedDashboardAccess;
     @Mock
-    CategoryService categoryService;
-    @Mock
     com.easybi.server.service.query.QueryCacheInvalidator queryCacheInvalidator;
     @Mock
     DashboardAccessPolicy dashboardAccessPolicy;
+    @Mock
+    DashboardPublishService publishService;
 
     DashboardSupport support;
     DashboardCrudService crudService;
@@ -67,8 +68,8 @@ class DashboardLayoutPatchTest {
                 dashboardMapper, chartMapper, versionMapper, objectMapper,
                 chartConfigValidation, resourceAccessService, userContextService, dashboardEventPublisher);
         crudService = new DashboardCrudService(
-                support, dashboardAccessPolicy, permissionChecker, userContextService,
-                categoryService, publishedDashboardAccess, queryCacheInvalidator);
+                support, dashboardAccessPolicy, userContextService,
+                publishedDashboardAccess, queryCacheInvalidator, publishService);
     }
 
     @Test
@@ -76,9 +77,8 @@ class DashboardLayoutPatchTest {
         BiDashboard d = new BiDashboard();
         d.setId("d1");
         d.setVersion(1);
-        d.setTenantId("default");
         d.setLayoutConfig("{\"widgets\":[]}");
-        when(dashboardAccessPolicy.requireManage("d1")).thenReturn(d);
+        when(dashboardAccessPolicy.requireEdit("d1")).thenReturn(d);
 
         var layout = new ObjectMapper().readTree("""
                 {"widgets":[{"id":"w1","type":"web","x":0,"y":0,"w":8,"h":8,
@@ -94,9 +94,8 @@ class DashboardLayoutPatchTest {
         BiDashboard d = new BiDashboard();
         d.setId("d1");
         d.setVersion(1);
-        d.setTenantId("default");
         d.setLayoutConfig("{\"widgets\":[]}");
-        when(dashboardAccessPolicy.requireManage("d1")).thenReturn(d);
+        when(dashboardAccessPolicy.requireEdit("d1")).thenReturn(d);
 
         var layout = new ObjectMapper().readTree("""
                 {"widgets":[{"id":"w1","type":"image","x":0,"y":0,"w":4,"h":4,
@@ -112,9 +111,8 @@ class DashboardLayoutPatchTest {
         BiDashboard d = new BiDashboard();
         d.setId("d1");
         d.setVersion(2);
-        d.setTenantId("default");
         d.setLayoutConfig("{}");
-        when(dashboardAccessPolicy.requireManage("d1")).thenReturn(d);
+        when(dashboardAccessPolicy.requireEdit("d1")).thenReturn(d);
 
         var layout = new ObjectMapper().readTree("{\"widgets\":[]}");
         var req = new DashboardLayoutPatchRequest(1, layout);
@@ -127,9 +125,8 @@ class DashboardLayoutPatchTest {
         BiDashboard d = new BiDashboard();
         d.setId("d1");
         d.setVersion(1);
-        d.setTenantId("default");
         d.setLayoutConfig("{\"widgets\":[]}");
-        when(dashboardAccessPolicy.requireManage("d1")).thenReturn(d);
+        when(dashboardAccessPolicy.requireEdit("d1")).thenReturn(d);
         when(dashboardMapper.update(any(), any())).thenReturn(1);
 
         var layout = new ObjectMapper().readTree("""
@@ -139,6 +136,6 @@ class DashboardLayoutPatchTest {
         assertEquals(2, res.version());
         verify(dashboardMapper).update(any(), any());
         verify(queryCacheInvalidator).evictAfterDashboardMutation(
-                eq("default"), org.mockito.ArgumentMatchers.<List<com.easybi.server.dto.ChartDto>>any());
+                org.mockito.ArgumentMatchers.<List<com.easybi.server.dto.ChartDto>>any());
     }
 }

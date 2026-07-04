@@ -31,6 +31,9 @@ import java.util.List;
  * Spring Security 配置：无状态 JWT 鉴权。
  * <p>白名单（permitAll）：{@code /api/v1/auth/**}、{@code /api/v1/health}、{@code /actuator/health}；
  * 其余业务 API 需 HttpOnly Cookie Access JWT。
+ * <p>业务 RBAC 使用自定义 AOP（{@code @RequirePermission} 等 + {@link com.easybi.server.security.PermissionChecker}），
+ * 而非 {@code @PreAuthorize}：权限以 DB 实时解析为准，且 manage 可隐式满足 view。
+ * {@link EnableMethodSecurity} 保留供未来扩展，当前未使用 {@code @PreAuthorize}。
  */
 @Configuration
 @EnableMethodSecurity
@@ -80,9 +83,8 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/session").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/change-password").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()
                         .requestMatchers(
                                 "/api/v1/auth/**",
                                 "/api/v1/health",

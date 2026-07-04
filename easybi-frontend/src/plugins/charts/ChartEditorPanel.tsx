@@ -2,9 +2,9 @@
  * 图表数据配置：帆软式字段面板 + 槽位（维度/度量/行/列）。
  */
 import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
-import { Button, Checkbox, Form, Input, Select, Space, Typography } from 'antd';
+import { Button, Checkbox, Divider, Form, Input, Select, Space, Typography } from 'antd';
 import type { FormInstance } from 'antd';
-import { chartTypeOptions, getChartPlugin, remapChartConfigForTypeChange } from './registry';
+import { chartTypeOptions, remapChartConfigForTypeChange } from './registry';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchDataset } from '../../api/dataset';
@@ -25,12 +25,14 @@ import DesignerChartMarksPanel from '../../pages/dashboard/designer/DesignerChar
 import DesignerPivotTotalsPanel from '../../pages/dashboard/designer/DesignerPivotTotalsPanel';
 import { resolveEditorCapabilities } from '../../pages/dashboard/designer/chartEditorCapabilities';
 import { chartFieldName } from '../../pages/dashboard/designer/chartFormPaths';
+import { useChartPlugin } from '../../pages/dashboard/designer/useChartPlugin';
 
 interface Props {
   listIndex: number;
   form: FormInstance;
   datasetOptions: { value: string; label: string }[];
   previewQuery?: ChartQueryResult;
+  canEdit?: boolean;
   onAfterPatch?: () => void;
 }
 
@@ -39,12 +41,13 @@ export default function ChartEditorPanel({
   form,
   datasetOptions,
   previewQuery,
+  canEdit = true,
   onAfterPatch,
 }: Props) {
   const chartType = Form.useWatch(chartFieldName(listIndex, 'chartType'), form) as ChartType | undefined;
   const datasetId = Form.useWatch(chartFieldName(listIndex, 'datasetId'), form) as string | undefined;
   const chartConfig = Form.useWatch(chartFieldName(listIndex, 'config'), form);
-  const plugin = chartType ? getChartPlugin(chartType) : undefined;
+  const plugin = useChartPlugin(chartType);
   const caps = resolveEditorCapabilities(chartType);
   const typeOptions = useMemo(
     () => chartTypeOptions(chartConfig),
@@ -57,7 +60,7 @@ export default function ChartEditorPanel({
   const { data: kpiDataset } = useQuery({
     queryKey: queryKeys.datasetFields(datasetId),
     queryFn: () => fetchDataset(datasetId!),
-    enabled: chartType === 'kpi' && !!datasetId,
+    enabled: canEdit && chartType === 'kpi' && !!datasetId,
   });
   const dateFieldOptions = useMemo(
     () =>
@@ -169,6 +172,7 @@ export default function ChartEditorPanel({
         chartType={chartType}
         plugin={plugin}
         datasetId={datasetId}
+        canEdit={canEdit}
         onAfterPatch={onAfterPatch}
       />
 
@@ -213,66 +217,155 @@ export default function ChartEditorPanel({
 
       {chartType === 'kpi' && isMetricOnlyFamily(chartType) && (
         <>
-          <Typography.Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
-            同环比按日/月/年粒度对比：环比=上一日/月/年，同比=去年同日/月/年（锚定服务器当前日期）
-          </Typography.Text>
+          <Divider plain style={{ margin: '4px 0 12px', fontSize: 12 }}>
+            指标卡外观
+          </Divider>
+          <Form.Item
+            name={chartFieldName(listIndex, 'config', 'kpiStyle', 'template')}
+            label="模板"
+            initialValue="main-sub-1"
+          >
+            <Select
+              style={{ width: '100%' }}
+              options={[
+                { value: 'main-sub-1', label: '主副指标 1（纵向）' },
+                { value: 'main-sub-2', label: '主副指标 2（横向）' },
+                { value: 'minimal', label: '极简（仅主值）' },
+              ]}
+              onChange={onAfterPatch}
+            />
+          </Form.Item>
           <Space wrap align="baseline">
             <Form.Item
-              name={chartFieldName(listIndex, 'config', 'kpiCompare', 'enabled')}
+              name={chartFieldName(listIndex, 'config', 'kpiStyle', 'fixedValueFontSize')}
               valuePropName="checked"
+              initialValue
             >
-              <Checkbox onChange={onAfterPatch}>开启同环比</Checkbox>
+              <Checkbox onChange={onAfterPatch}>固定主值字号</Checkbox>
             </Form.Item>
             <Form.Item
-              name={chartFieldName(listIndex, 'config', 'kpiCompare', 'type')}
-              label="类型"
-              initialValue="yoy"
+              name={chartFieldName(listIndex, 'config', 'kpiStyle', 'valueFontSize')}
+              label="主值字号"
+              initialValue={32}
+            >
+              <Input type="number" min={12} max={96} style={{ width: 72 }} onBlur={onAfterPatch} />
+            </Form.Item>
+            <Form.Item
+              name={chartFieldName(listIndex, 'config', 'kpiStyle', 'padding')}
+              label="内边距"
+              initialValue={10}
+            >
+              <Input type="number" min={0} max={48} style={{ width: 72 }} onBlur={onAfterPatch} />
+            </Form.Item>
+            <Form.Item
+              name={chartFieldName(listIndex, 'config', 'kpiStyle', 'align')}
+              label="对齐"
+              initialValue="left"
             >
               <Select
                 style={{ width: 88 }}
                 options={[
-                  { value: 'yoy', label: '同比' },
-                  { value: 'mom', label: '环比' },
+                  { value: 'left', label: '左对齐' },
+                  { value: 'center', label: '居中' },
+                  { value: 'right', label: '右对齐' },
                 ]}
                 onChange={onAfterPatch}
               />
             </Form.Item>
-            {kpiCompareEnabled ? (
-              <Form.Item
-                name={chartFieldName(listIndex, 'config', 'kpiCompare', 'period')}
-                label="对比粒度"
-                initialValue="month"
-              >
-                <Select
-                  style={{ width: 88 }}
-                  options={[
-                    { value: 'day', label: '日' },
-                    { value: 'month', label: '月' },
-                    { value: 'year', label: '年' },
-                  ]}
-                  onChange={onAfterPatch}
-                />
-              </Form.Item>
-            ) : null}
+          </Space>
+          <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+            对齐帆软主副指标：标题置顶、主值居中区、同环比贴底；关闭固定字号后按容器 min(cqh,cqw) 自适应。
+          </Typography.Paragraph>
+          <Space wrap align="baseline">
             <Form.Item
-              name={chartFieldName(listIndex, 'config', 'kpiCompare', 'dateField')}
-              label="日期字段"
-              rules={kpiCompareEnabled ? [{ required: true, message: '请选择日期字段' }] : undefined}
+              name={chartFieldName(listIndex, 'config', 'kpiStyle', 'compareFontSize')}
+              label="副指标字号"
+              initialValue={13}
             >
-              <Select
-                allowClear
-                showSearch
-                placeholder={datasetId ? '选择日期字段' : '请先选择数据集'}
-                style={{ minWidth: 180 }}
-                options={dateFieldOptions}
-                disabled={!datasetId || dateFieldOptions.length === 0}
-                onChange={onAfterPatch}
-                notFoundContent={
-                  datasetId ? '当前数据集无日期类型字段' : '请先选择数据集'
-                }
-              />
+              <Input type="number" min={9} max={24} style={{ width: 72 }} onBlur={onAfterPatch} />
+            </Form.Item>
+            <Form.Item
+              name={chartFieldName(listIndex, 'config', 'kpiStyle', 'compareColorUp')}
+              label="上涨色"
+              initialValue="#cf1322"
+            >
+              <Input style={{ width: 88 }} onBlur={onAfterPatch} />
+            </Form.Item>
+            <Form.Item
+              name={chartFieldName(listIndex, 'config', 'kpiStyle', 'compareColorDown')}
+              label="下跌色"
+              initialValue="#389e0d"
+            >
+              <Input style={{ width: 88 }} onBlur={onAfterPatch} />
             </Form.Item>
           </Space>
+          <Divider plain style={{ margin: '4px 0 12px', fontSize: 12 }}>
+            同环比（可选）
+          </Divider>
+          <Form.Item
+            name={chartFieldName(listIndex, 'config', 'kpiCompare', 'enabled')}
+            valuePropName="checked"
+            style={{ marginBottom: kpiCompareEnabled ? 8 : 0 }}
+          >
+            <Checkbox onChange={onAfterPatch}>开启同环比</Checkbox>
+          </Form.Item>
+          {kpiCompareEnabled ? (
+            <>
+              <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+                按日/月/年粒度对比：环比=上一日/月/年，同比=去年同日/月/年（锚定服务器当前日期）。
+                建议指标卡高度 ≥ 4 行、宽度 ≥ 3 列。
+              </Typography.Paragraph>
+              <Space wrap align="baseline">
+                <Form.Item
+                  name={chartFieldName(listIndex, 'config', 'kpiCompare', 'type')}
+                  label="类型"
+                  initialValue="yoy"
+                >
+                  <Select
+                    style={{ width: 88 }}
+                    options={[
+                      { value: 'yoy', label: '同比' },
+                      { value: 'mom', label: '环比' },
+                    ]}
+                    onChange={onAfterPatch}
+                  />
+                </Form.Item>
+                <Form.Item
+                  name={chartFieldName(listIndex, 'config', 'kpiCompare', 'period')}
+                  label="对比粒度"
+                  initialValue="month"
+                >
+                  <Select
+                    style={{ width: 88 }}
+                    options={[
+                      { value: 'day', label: '日' },
+                      { value: 'month', label: '月' },
+                      { value: 'year', label: '年' },
+                    ]}
+                    onChange={onAfterPatch}
+                  />
+                </Form.Item>
+                <Form.Item
+                  name={chartFieldName(listIndex, 'config', 'kpiCompare', 'dateField')}
+                  label="日期字段"
+                  rules={[{ required: true, message: '请选择日期字段' }]}
+                >
+                  <Select
+                    allowClear
+                    showSearch
+                    placeholder={datasetId ? '选择日期字段' : '请先选择数据集'}
+                    style={{ minWidth: 180 }}
+                    options={dateFieldOptions}
+                    disabled={!datasetId || dateFieldOptions.length === 0}
+                    onChange={onAfterPatch}
+                    notFoundContent={
+                      datasetId ? '当前数据集无日期类型字段' : '请先选择数据集'
+                    }
+                  />
+                </Form.Item>
+              </Space>
+            </>
+          ) : null}
         </>
       )}
 

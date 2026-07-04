@@ -1,9 +1,6 @@
 package com.easybi.server.security;
 
-import com.easybi.server.entity.BiRole;
-import com.easybi.server.entity.BiUser;
-import com.easybi.server.mapper.BiRoleMapper;
-import com.easybi.server.mapper.BiUserMapper;
+import com.easybi.common.exception.BizException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,22 +26,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     private final JwtTokenProvider jwtTokenProvider;
-    private final BiUserMapper userMapper;
-    private final BiRoleMapper roleMapper;
-    private final RolePermissionResolver permissionResolver;
+    private final LiveSessionAuthorityService liveSessionAuthorityService;
     private final AuthCookieService authCookieService;
     private final ActiveAccessTokenService activeAccessTokenService;
 
     public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider,
-                                   BiUserMapper userMapper,
-                                   BiRoleMapper roleMapper,
-                                   RolePermissionResolver permissionResolver,
+                                   LiveSessionAuthorityService liveSessionAuthorityService,
                                    AuthCookieService authCookieService,
                                    ActiveAccessTokenService activeAccessTokenService) {
         this.jwtTokenProvider = jwtTokenProvider;
-        this.userMapper = userMapper;
-        this.roleMapper = roleMapper;
-        this.permissionResolver = permissionResolver;
+        this.liveSessionAuthorityService = liveSessionAuthorityService;
         this.authCookieService = authCookieService;
         this.activeAccessTokenService = activeAccessTokenService;
     }
@@ -64,40 +55,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         filterChain.doFilter(request, response);
                         return;
                     }
-                    BiUser user = userMapper.selectById(userId);
-                    if (user != null && "active".equalsIgnoreCase(user.getStatus())) {
-                        String tokenTenant = claims.get("tenantId", String.class);
-                        String userTenant = user.getTenantId() != null ? user.getTenantId() : "default";
-                        if (tokenTenant != null && !tokenTenant.equals(userTenant)) {
-                            log.debug("JWT tenant mismatch for user {}: token={} db={}",
-                                    userId, tokenTenant, userTenant);
-                            filterChain.doFilter(request, response);
-                            return;
-                        }
-                        var userRoles = roleMapper.findByUserId(userId);
-                        List<String> roles = userRoles.stream().map(BiRole::getName).toList();
-                        List<String> roleIds = userRoles.stream().map(BiRole::getId).toList();
-                        List<String> permissions = permissionResolver.resolveForUser(userId);
-                        boolean skipRowLevel = roles.stream().anyMatch("admin"::equalsIgnoreCase);
-                        EasyBiUserDetails userDetails = new EasyBiUserDetails(
-                                userId,
-                                user.getUsername(),
-                                "",
-                                roles,
-                                roleIds,
-                                permissions,
-                                true,
-                                user.getDataScope(),
-                                skipRowLevel,
-                                user.getTenantId());
-                        UsernamePasswordAuthenticationToken authentication =
-                                new UsernamePasswordAuthenticationToken(
-                                        userDetails, null, userDetails.getAuthorities());
-                        authentication.setDetails(
-                                new WebAuthenticationDetailsSource().buildDetails(request));
-                        SecurityContextHolder.getContext().setAuthentication(authentication);
-                    }
+                    EasyBiUserDetails userDetails = liveSessionAuthorityService.resolveAuthenticationDetails(userId);
+                    List<String> permissions = userDetails.getPermissions();
+                    RequestAuthorityCache.cachePermissions(request, permissions);
+                    UsernamePasswordAuthenticationToken authentication =
+                            new UsernamePasswordAuthenticationToken(
+                                    userDetails, null, userDetails.getAuthorities());
+                    authentication.setDetails(
+                            new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
                 }
+            } catch (BizException e) {
+                log.debug("JWT authentication rejected: {}", e.getMessage());
             } catch (Exception e) {
                 log.debug("JWT authentication failed: {}", e.toString());
             }

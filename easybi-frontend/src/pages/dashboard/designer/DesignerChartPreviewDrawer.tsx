@@ -6,6 +6,7 @@ import type { ChartQueryResult } from '../../../types/chart';
 import type { ChartItem } from '../../../types/dashboard';
 import type { DrillStackEntry } from '../../../types/interaction';
 import DesignerChartPreviewPanel from './DesignerChartPreviewPanel';
+import type { DashboardQueryBody } from '../../../utils/dashboardQueryFilters';
 import {
   clampPreviewRect,
   createDefaultPreviewRect,
@@ -22,7 +23,7 @@ interface Props {
   previewData?: ChartQueryResult;
   batchLoading?: boolean;
   drillStack: DrillStackEntry[];
-  exportQueryBody: unknown;
+  exportQueryBody: DashboardQueryBody | undefined;
   onDrillPop?: (chartId: string, depth: number) => void;
   onDrillClear?: (chartId: string) => void;
   onChartSliceClick?: (chartId: string, fieldName: string, value: string) => void;

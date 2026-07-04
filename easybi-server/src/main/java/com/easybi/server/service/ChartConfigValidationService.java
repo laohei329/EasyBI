@@ -7,7 +7,7 @@ import com.easybi.server.entity.BiDataset;
 import com.easybi.server.entity.BiDatasetField;
 import com.easybi.server.mapper.BiDatasetFieldMapper;
 import com.easybi.server.mapper.BiDatasetMapper;
-import com.easybi.server.security.TenantGuard;
+import com.easybi.server.security.ResourceGuard;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -25,20 +25,20 @@ public class ChartConfigValidationService {
     private final BiDatasetFieldMapper fieldMapper;
     private final BiDatasetMapper datasetMapper;
     private final ObjectMapper objectMapper;
-    private final TenantGuard tenantGuard;
+    private final ResourceGuard resourceGuard;
 
     public ChartConfigValidationService(BiDatasetFieldMapper fieldMapper,
                                         BiDatasetMapper datasetMapper,
                                         ObjectMapper objectMapper,
-                                        TenantGuard tenantGuard) {
+                                        ResourceGuard resourceGuard) {
         this.fieldMapper = fieldMapper;
         this.datasetMapper = datasetMapper;
         this.objectMapper = objectMapper;
-        this.tenantGuard = tenantGuard;
+        this.resourceGuard = resourceGuard;
     }
 
     public Set<String> loadAllowedFieldNames(String datasetId) {
-        tenantGuard.requireDataset(datasetId);
+        resourceGuard.requireDataset(datasetId);
         List<BiDatasetField> fields = fieldMapper.selectList(
                 new LambdaQueryWrapper<BiDatasetField>()
                         .eq(BiDatasetField::getDatasetId, datasetId)

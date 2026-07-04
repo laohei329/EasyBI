@@ -3,30 +3,29 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Spin, Typography } from 'antd';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { PERMISSIONS } from '../../constants/permissions';
-import { useAuthStore, useCanManage } from '../../stores/useAuthStore';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { fetchDashboard } from '../../api/dashboard';
 import { invalidateDashboardQueries, queryKeys } from '../../api/queryKeys';
 import QueryErrorAlert from '../../components/query/QueryErrorAlert';
 import { queryDashboard } from '../../api/query';
-import DashboardGrid from '../../components/dashboard/DashboardGrid';
+import DashboardCanvas from '../../components/dashboard/DashboardCanvas';
 import { applyGlobalFilterChange } from '../../utils/globalFilterState';
 import { clearCascadeDescendantFilters } from '../../utils/filterCascade';
 import { handleChartSliceClick } from '../../utils/chartInteraction';
 import { parseThemeConfig, themeToCssVars } from '../../utils/dashboardTheme';
 import { useDashboardWebSocket } from '../../hooks/useDashboardWebSocket';
-import { useDashboardRuntime, useGridWidth } from '../../hooks/useDashboardRuntime';
+import { useDashboardRuntime, useDashboardGridWidth } from '../../hooks/useDashboardRuntime';
 import { preloadDashboardChartPlugins } from '../../plugins/charts/registry';
+import { resolveViewerLayout, viewerGridCentered } from '../../utils/dashboardLayoutUtils';
 
 export default function DashboardViewerPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { id } = useParams<{ id: string }>();
   const user = useAuthStore((s) => s.user);
-  const canManage = useCanManage(PERMISSIONS.DASHBOARD_MANAGE);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
   const [searchParams] = useSearchParams();
 
   const {
@@ -54,8 +53,29 @@ export default function DashboardViewerPage() {
     queryMapFromResults,
   } = useDashboardRuntime(dashboard, searchParams, { enableInteraction: true });
 
-  const gridWidth = useGridWidth(containerRef, [dashboard]);
+  const [viewportWidth, setViewportWidth] = useState(
+    () => (typeof window !== 'undefined' ? window.innerWidth : 1200),
+  );
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
+  const viewerLayout = useMemo(
+    () => (dashboard ? resolveViewerLayout(dashboard.layoutConfig, viewportWidth) : undefined),
+    [dashboard, viewportWidth],
+  );
+  const { gridWidth, containerWidth } = useDashboardGridWidth(
+    canvasRef,
+    [dashboard, viewerLayout],
+    { layout: viewerLayout ?? dashboard?.layoutConfig, mode: 'view' },
+  );
+  const centerGrid = viewerGridCentered(
+    containerWidth,
+    gridWidth,
+    viewerLayout ?? dashboard?.layoutConfig,
+  );
   useEffect(() => {
     if (!dashboard?.charts?.length) return;
     void preloadDashboardChartPlugins(dashboard.charts);
@@ -112,29 +132,29 @@ export default function DashboardViewerPage() {
   };
 
   return (
-    <div ref={containerRef} data-testid="dashboard-viewer">
+    <div data-testid="dashboard-viewer">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
         <Typography.Title level={4} style={{ margin: 0 }}>
           {dashboard.name}
         </Typography.Title>
-        {canManage ? (
-          <div style={{ display: 'flex', gap: 8 }}>
-            {hasActiveFilters && (
-              <Button size="small" onClick={resetFilters}>
-                重置筛选
-              </Button>
-            )}
-            {(linkageFilter || Object.keys(drillStacks).some((k) => drillStacks[k]?.length)) && (
-              <Button
-                size="small"
-                onClick={() => {
-                  setLinkageFilter(null);
-                  setDrillStacks({});
-                }}
-              >
-                清除联动/下钻
-              </Button>
-            )}
+        <div style={{ display: 'flex', gap: 8 }}>
+          {hasActiveFilters && (
+            <Button size="small" onClick={resetFilters}>
+              重置筛选
+            </Button>
+          )}
+          {(linkageFilter || Object.keys(drillStacks).some((k) => drillStacks[k]?.length)) && (
+            <Button
+              size="small"
+              onClick={() => {
+                setLinkageFilter(null);
+                setDrillStacks({});
+              }}
+            >
+              清除联动/下钻
+            </Button>
+          )}
+          {dashboard?.canEdit && (
             <Button
               type="primary"
               size="small"
@@ -142,14 +162,8 @@ export default function DashboardViewerPage() {
             >
               设计
             </Button>
-          </div>
-        ) : (
-          hasActiveFilters && (
-            <Button size="small" onClick={resetFilters}>
-              重置筛选
-            </Button>
-          )
-        )}
+          )}
+        </div>
       </div>
       {queryError && <QueryErrorAlert error={queryErr} />}
       {queryPending && queryResults.length === 0 && (
@@ -169,6 +183,7 @@ export default function DashboardViewerPage() {
         <Typography.Paragraph type="secondary">{dashboard.description}</Typography.Paragraph>
       )}
       <div
+        ref={canvasRef}
         style={{
           ...themeToCssVars(theme),
           background: theme.canvasBackground ?? '#fafafa',
@@ -176,8 +191,9 @@ export default function DashboardViewerPage() {
           borderRadius: 8,
         }}
       >
-        <DashboardGrid
-          layout={dashboard.layoutConfig}
+        <div style={centerGrid ? { width: gridWidth, maxWidth: '100%', margin: '0 auto' } : undefined}>
+        <DashboardCanvas
+          layout={viewerLayout ?? dashboard.layoutConfig}
           themeConfig={theme}
           charts={dashboard.charts}
           queryMap={queryMap}
@@ -225,6 +241,7 @@ export default function DashboardViewerPage() {
           }}
           onClearLinkage={() => setLinkageFilter(null)}
         />
+        </div>
       </div>
     </div>
   );

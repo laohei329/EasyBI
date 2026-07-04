@@ -1,22 +1,27 @@
 package com.easybi.server.service.dashboard;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.easybi.common.constants.ChartTypes;
 import com.easybi.common.exception.BizException;
 import com.easybi.server.audit.Audited;
+import com.easybi.server.dto.PublishReadinessCheckRequest;
+import com.easybi.server.dto.PublishReadinessResponse;
 import com.easybi.server.dto.PublishRequest;
 import com.easybi.server.dto.PublishResponse;
 import com.easybi.server.dto.VersionResponse;
+import com.easybi.server.dto.ChartDto;
 import com.easybi.server.entity.BiChart;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.entity.BiDataset;
 import com.easybi.server.mapper.BiDatasetMapper;
 import com.easybi.server.security.DashboardAccessPolicy;
-import com.easybi.server.security.ResourceAccessService;
-import com.easybi.server.validation.security.PublishTokenValidator;
+import com.easybi.server.service.query.ChartQuerySupport;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -27,15 +32,18 @@ public class DashboardPublishService {
     private final DashboardAccessPolicy dashboardAccessPolicy;
     private final DashboardVersionService versionService;
     private final BiDatasetMapper datasetMapper;
+    private final ChartQuerySupport chartQuerySupport;
 
     public DashboardPublishService(DashboardSupport support,
                                    DashboardAccessPolicy dashboardAccessPolicy,
                                    DashboardVersionService versionService,
-                                   BiDatasetMapper datasetMapper) {
+                                   BiDatasetMapper datasetMapper,
+                                   ChartQuerySupport chartQuerySupport) {
         this.support = support;
         this.dashboardAccessPolicy = dashboardAccessPolicy;
         this.versionService = versionService;
         this.datasetMapper = datasetMapper;
+        this.chartQuerySupport = chartQuerySupport;
     }
 
     @Transactional
@@ -72,6 +80,45 @@ public class DashboardPublishService {
         VersionResponse response = new VersionResponse(id, dashboard.getVersion());
         support.notifyDashboardUpdated(dashboard, "unpublish");
         return response;
+    }
+
+    public PublishReadinessResponse getPublishReadiness(String id, Boolean requireAuth) {
+        BiDashboard dashboard = dashboardAccessPolicy.requireManage(id);
+        return buildPublishReadiness(dashboard, requireAuth, null);
+    }
+
+    public PublishReadinessResponse checkPublishReadiness(String id, PublishReadinessCheckRequest request) {
+        BiDashboard dashboard = dashboardAccessPolicy.requireManage(id);
+        return buildPublishReadiness(dashboard, request.requireAuth(), request.charts());
+    }
+
+    /**
+     * 已匿名发布的仪表盘在 save/patchLayout 时须保持公开约束（与 publish 同源逻辑）。
+     */
+    public void requireAnonymousPublishSafeForCharts(BiDashboard dashboard, List<ChartDto> charts) {
+        if (!dashboard.published() || support.parsePublishRequireAuth(dashboard)) {
+            return;
+        }
+        List<String> issues = collectAnonymousPublishIssuesFromDto(charts != null ? charts : List.of());
+        if (!issues.isEmpty()) {
+            throw new BizException(400, issues.get(0));
+        }
+    }
+
+    private PublishReadinessResponse buildPublishReadiness(
+            BiDashboard dashboard,
+            Boolean requireAuth,
+            List<ChartDto> draftCharts) {
+        if (Boolean.TRUE.equals(requireAuth)) {
+            return new PublishReadinessResponse(List.of());
+        }
+        if (requireAuth == null && support.parsePublishRequireAuth(dashboard)) {
+            return new PublishReadinessResponse(List.of());
+        }
+        List<String> issues = draftCharts != null
+                ? collectAnonymousPublishIssuesFromDto(draftCharts)
+                : collectAnonymousPublishIssues(dashboard);
+        return new PublishReadinessResponse(issues);
     }
 
     private PublishResponse applyPublishToken(BiDashboard dashboard,
@@ -126,19 +173,100 @@ public class DashboardPublishService {
         if (resolveEffectiveRequireAuth(dashboard, request, firstPublish)) {
             return;
         }
+        List<String> issues = collectAnonymousPublishIssues(dashboard);
+        if (!issues.isEmpty()) {
+            throw new BizException(400, issues.get(0));
+        }
+    }
+
+    private List<String> collectAnonymousPublishIssues(BiDashboard dashboard) {
         List<BiChart> charts = support.chartMapper().selectList(
                 new LambdaQueryWrapper<BiChart>().eq(BiChart::getDashboardId, dashboard.getId()));
+        List<String> issues = new ArrayList<>();
         for (BiChart chart : charts) {
-            String datasetId = chart.getDatasetId();
-            if (datasetId == null || datasetId.isBlank()) {
-                continue;
-            }
-            BiDataset dataset = datasetMapper.selectById(datasetId);
-            if (dataset == null || !dataset.publishSafeEnabled()) {
-                throw new BizException(400,
-                        "Anonymous publish requires all chart datasets to be marked publish_safe");
-            }
+            JsonNode config = parseChartConfig(chart);
+            collectChartPublishIssues(
+                    issues,
+                    chart.getId(),
+                    chart.getTitle(),
+                    chart.getDatasetId(),
+                    chartQuerySupport.resolveChartType(chart.getChartType(), config));
         }
+        return issues;
+    }
+
+    private List<String> collectAnonymousPublishIssuesFromDto(List<ChartDto> charts) {
+        List<String> issues = new ArrayList<>();
+        for (ChartDto chart : charts) {
+            JsonNode config = chart.config() != null ? chart.config() : support.objectMapper().createObjectNode();
+            collectChartPublishIssues(
+                    issues,
+                    chart.id(),
+                    chart.title(),
+                    chart.datasetId(),
+                    chartQuerySupport.resolveChartType(chart.chartType(), config));
+        }
+        return issues;
+    }
+
+    private void collectChartPublishIssues(
+            List<String> issues,
+            String chartId,
+            String title,
+            String datasetId,
+            String chartType) {
+        String label = chartLabel(title, chartId);
+        if (!ChartTypes.PUBLIC_ALLOWED.contains(chartType)) {
+            issues.add(String.format("图表「%s」：类型「%s」不支持匿名公开访问", label, chartTypeLabel(chartType)));
+        }
+        if (datasetId == null || datasetId.isBlank()) {
+            return;
+        }
+        BiDataset dataset = datasetMapper.selectById(datasetId);
+        if (dataset == null || !dataset.publishSafeEnabled()) {
+            issues.add(String.format("图表「%s」：所用数据集未标记 publish_safe", label));
+        }
+    }
+
+    private static String chartLabel(String title, String chartId) {
+        if (title != null && !title.isBlank()) {
+            return title.trim();
+        }
+        return chartId != null && !chartId.isBlank() ? chartId : "未命名图表";
+    }
+
+    private static String chartLabel(BiChart chart) {
+        return chartLabel(chart.getTitle(), chart.getId());
+    }
+
+    private static String chartTypeLabel(String chartType) {
+        return switch (chartType) {
+            case "bar" -> "柱状图";
+            case "line" -> "折线图";
+            case "area" -> "面积图";
+            case "pie" -> "饼图";
+            case "scatter" -> "散点图";
+            case "radar" -> "雷达图";
+            case "funnel" -> "漏斗图";
+            case "combo" -> "组合图";
+            case "gauge" -> "仪表盘";
+            case "progress" -> "进度条";
+            case "table" -> "表格";
+            case "pivot" -> "透视表";
+            case "kpi" -> "指标卡";
+            case "map" -> "地图";
+            case "heatmap" -> "热力图";
+            case "wordcloud" -> "词云";
+            default -> chartType;
+        };
+    }
+
+    private JsonNode parseChartConfig(BiChart chart) {
+        String json = chart.getConfig();
+        if (json == null || json.isBlank()) {
+            return support.objectMapper().createObjectNode();
+        }
+        return chartQuerySupport.parseJson(json);
     }
 
     private boolean resolveEffectiveRequireAuth(BiDashboard dashboard, PublishRequest request, boolean firstPublish) {

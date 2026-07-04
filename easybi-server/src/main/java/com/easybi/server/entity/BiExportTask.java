@@ -10,7 +10,6 @@ public class BiExportTask {
 
     @TableId
     private String id;
-    private String tenantId;
     private String userId;
     private String taskType;
     private String resourceType;
@@ -33,13 +32,6 @@ public class BiExportTask {
         this.id = id;
     }
 
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
-    }
 
     public String getUserId() {
         return userId;

@@ -2,14 +2,18 @@ import type {
   ChartItem,
   DashboardLayout,
   DashboardWidget,
-  FilterConfig,
-  ImageConfig,
-  TabConfig,
-  TextConfig,
-  WebConfig,
 } from '../types/dashboard';
+import { flattenLayoutWidgets, validateLayoutGeometry } from './dashboardLayoutUtils';
+import { isFreePositionMode, validateFreeLayoutGeometry } from './layoutFree';
 import { wouldCreateLinkageCycle } from './linkageRules';
 import { validateExternalUrl } from './webUrl';
+import {
+  parseFilterConfig,
+  parseImageConfig,
+  parseTabConfig,
+  parseTextConfig,
+  parseWebConfig,
+} from './widgetConfig';
 
 export interface LayoutValidationIssue {
   field?: string;
@@ -52,7 +56,7 @@ function validateFilterTargets(
   widget: DashboardWidget,
   chartWidgetIds: Set<string>,
 ): LayoutValidationIssue[] {
-  const cfg = (widget.config ?? {}) as FilterConfig;
+  const cfg = parseFilterConfig(widget.config);
   const targets = cfg.targetChartIds;
   if (!targets?.length) return [];
   const issues: LayoutValidationIssue[] = [];
@@ -79,26 +83,26 @@ export function validateLayoutWidget(
   const issues: LayoutValidationIssue[] = [];
 
   if (widget.type === 'image') {
-    const cfg = (widget.config ?? {}) as unknown as ImageConfig;
+    const cfg = parseImageConfig(widget.config);
     const err = validateExternalUrl(cfg.url, '图片 URL');
     if (err) issues.push({ field: 'url', message: err });
   }
 
   if (widget.type === 'web') {
-    const cfg = (widget.config ?? {}) as unknown as WebConfig;
+    const cfg = parseWebConfig(widget.config);
     const err = validateExternalUrl(cfg.url, 'Web 页面 URL');
     if (err) issues.push({ field: 'url', message: err });
   }
 
   if (widget.type === 'text') {
-    const cfg = (widget.config ?? {}) as unknown as TextConfig;
+    const cfg = parseTextConfig(widget.config);
     if (!cfg.content?.trim()) {
       issues.push({ field: 'content', message: '文本内容不能为空' });
     }
   }
 
   if (widget.type === 'tab') {
-    const cfg = (widget.config ?? {}) as unknown as TabConfig;
+    const cfg = parseTabConfig(widget.config);
     const tabs = cfg.tabs ?? [];
     if (tabs.length === 0) {
       issues.push({ field: 'tabs', message: 'Tab 至少包含一个页签' });
@@ -141,7 +145,7 @@ export function validateLayoutWidgets(
   layout: DashboardLayout,
   _charts: ChartItem[],
 ): LayoutValidationIssue[] {
-  const widgets = layout.widgets ?? [];
+  const widgets = flattenLayoutWidgets(layout);
   const widgetIds = new Set(widgets.map((w) => w.id));
   const chartWidgetIds = new Set(widgets.filter((w) => w.type === 'chart').map((w) => w.id));
   const ctx = { widgetIds, chartWidgetIds, allWidgets: widgets };
@@ -149,6 +153,15 @@ export function validateLayoutWidgets(
   for (const w of widgets) {
     if (w.type === 'chart' || w.type === 'filter' || w.type === 'text' || w.type === 'image' || w.type === 'web' || w.type === 'tab') {
       issues.push(...validateLayoutWidget(w, ctx));
+    }
+  }
+  if (isFreePositionMode(layout)) {
+    for (const g of validateFreeLayoutGeometry(layout)) {
+      issues.push({ message: g.message });
+    }
+  } else {
+    for (const g of validateLayoutGeometry(layout)) {
+      issues.push({ message: g.message });
     }
   }
   return issues;

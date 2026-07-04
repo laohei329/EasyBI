@@ -7,6 +7,7 @@ import type { ChartItem } from '../../../types/dashboard';
 import type { ChartQueryResult } from '../../../types/chart';
 import type { DrillStackEntry } from '../../../types/interaction';
 import type { GlobalFilterValue } from '../../../stores/useDashboardStore';
+import type { DashboardCanvasSharedProps } from '../dashboardCanvasTypes';
 
 export interface GridWidgetRenderContext {
   widget: DashboardWidget;
@@ -23,8 +24,17 @@ export interface GridWidgetRenderContext {
   tabActiveKeys: Record<string, string>;
   drillStacks: Record<string, DrillStackEntry[]>;
   primaryColor: string;
-  onSelectWidget?: (widgetId: string | null) => void;
+  selectedWidgetId?: string | null;
+  selectedWidgetIds?: string[];
+  snapEnabled?: boolean;
+  showGridLines?: boolean;
+  /** 自由画布由外层统一处理点击选中，避免与 Ctrl 多选重复 toggle */
+  suppressClickSelect?: boolean;
+  nestedWidth?: number;
+  onSelectWidget?: (widgetId: string | null, options?: { additive?: boolean }) => void;
   onOpenWidgetConfig?: (widgetId: string) => void;
+  onTabPaneLayoutChange?: (tabWidgetId: string, tabKey: string, widgets: DashboardWidget[]) => void;
+  onTabPaneLayoutCommit?: (tabWidgetId: string, tabKey: string, widgets: DashboardWidget[]) => void;
   onTabChange?: (tabWidgetId: string, tabKey: string) => void;
   onFilterChange?: (
     widgetId: string,
@@ -36,4 +46,75 @@ export interface GridWidgetRenderContext {
   onChartSliceClick?: (chartId: string, fieldName: string, value: string) => void;
   onDrillPop?: (chartId: string, depth: number) => void;
   onDrillClear?: (chartId: string) => void;
+}
+
+type BuildRenderContextOptions = Pick<
+  DashboardCanvasSharedProps,
+  | 'themeConfig'
+  | 'layout'
+  | 'charts'
+  | 'queryMap'
+  | 'queryPending'
+  | 'globalFilters'
+  | 'linkageHighlight'
+  | 'tabActiveKeys'
+  | 'drillStacks'
+  | 'selectedWidgetId'
+  | 'selectedWidgetIds'
+  | 'onSelectWidget'
+  | 'onOpenWidgetConfig'
+  | 'onTabChange'
+  | 'onFilterChange'
+  | 'onChartSliceClick'
+  | 'onDrillPop'
+  | 'onDrillClear'
+  | 'onTabPaneLayoutChange'
+  | 'onTabPaneLayoutCommit'
+> & {
+  widget: DashboardWidget;
+  selected: boolean;
+  editable: boolean;
+  border: string;
+  primaryColor: string;
+  nestedWidth?: number;
+  snapEnabled?: boolean;
+  showGridLines?: boolean;
+  suppressClickSelect?: boolean;
+};
+
+/** 栅格/自由画布共享：构造 renderDashboardGridWidget 上下文。 */
+export function buildGridWidgetRenderContext(
+  shared: BuildRenderContextOptions,
+): GridWidgetRenderContext {
+  return {
+    widget: shared.widget,
+    selected: shared.selected,
+    editable: shared.editable,
+    border: shared.border,
+    themeConfig: shared.themeConfig,
+    layout: shared.layout,
+    charts: shared.charts,
+    queryMap: shared.queryMap,
+    queryPending: shared.queryPending,
+    globalFilters: shared.globalFilters ?? [],
+    linkageHighlight: shared.linkageHighlight,
+    tabActiveKeys: shared.tabActiveKeys ?? {},
+    drillStacks: shared.drillStacks ?? {},
+    primaryColor: shared.primaryColor,
+    selectedWidgetId: shared.selectedWidgetId,
+    selectedWidgetIds: shared.selectedWidgetIds,
+    snapEnabled: shared.snapEnabled,
+    showGridLines: shared.showGridLines,
+    suppressClickSelect: shared.suppressClickSelect,
+    nestedWidth: shared.nestedWidth,
+    onSelectWidget: shared.onSelectWidget,
+    onOpenWidgetConfig: shared.onOpenWidgetConfig,
+    onTabChange: shared.onTabChange,
+    onFilterChange: shared.onFilterChange,
+    onChartSliceClick: shared.onChartSliceClick,
+    onDrillPop: shared.onDrillPop,
+    onDrillClear: shared.onDrillClear,
+    onTabPaneLayoutChange: shared.onTabPaneLayoutChange,
+    onTabPaneLayoutCommit: shared.onTabPaneLayoutCommit,
+  };
 }

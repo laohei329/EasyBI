@@ -10,8 +10,9 @@ public record DataSourceResponse(
         DataSourceConfigDto config,
         Integer maxPoolSize,
         Integer queryTimeoutMs,
-        String categoryId,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        boolean canManage,
+        boolean canResourceManage
 ) {
 }

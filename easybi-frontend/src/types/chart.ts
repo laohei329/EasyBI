@@ -92,9 +92,9 @@ export interface ChartConfig {
   dimensions: Array<{ field_name: string; display_name?: string; dateGranularity?: 'day' | 'month' | 'year' }>;
   /** 系列/图例维度（柱/线/组合等笛卡尔图，与 dimensions[0] 组成 GROUP BY） */
   series?: Array<{ field_name: string; display_name?: string }>;
-  /** 交叉表行维度 */
+  /** 透视表行维度 */
   rows?: Array<{ field_name: string; display_name?: string }>;
-  /** 交叉表列维度 */
+  /** 透视表列维度 */
   columns?: Array<{ field_name: string; display_name?: string }>;
   measures: Array<{
     field_name: string;
@@ -111,14 +111,41 @@ export interface ChartConfig {
   pieStyle?: { variant?: 'pie' | 'ring' };
   /** 柱/条形图方向（vertical=柱状图，horizontal=条形图） */
   barStyle?: BarStyleConfig;
+  /** KPI 外观（对齐帆软指标卡：固定字号、内边距、对齐） */
+  kpiStyle?: KpiStyleConfig;
   /** KPI 同环比对比 */
   kpiCompare?: KpiCompareConfig;
   /** 统一条件格式（表格 cell / 图表 series） */
   formatRules?: FormatRule[];
   /** ECharts 预警线 */
   markLines?: MarkLineConfig[];
-  /** 交叉表小计/合计 */
+  /** 透视表小计/合计 */
   pivotTotals?: PivotTotalsConfig;
+}
+
+/** KPI 富文本模板预设 */
+export type KpiTemplatePreset = 'main-sub-1' | 'main-sub-2' | 'minimal';
+
+/** KPI 指标卡外观 */
+export interface KpiStyleConfig {
+  /** 帆软主副指标模板预设 */
+  template?: KpiTemplatePreset;
+  /** 固定主值字号（帆软「固定字体大小」，默认 true） */
+  fixedValueFontSize?: boolean;
+  /** 固定字号时主值 px */
+  valueFontSize?: number;
+  /** 组件内边距 px（四边相同，默认 10） */
+  padding?: number;
+  /** 内容对齐（默认 left，对齐帆软主副指标） */
+  align?: 'left' | 'center' | 'right';
+  /** 副指标（同环比）字号 px */
+  compareFontSize?: number;
+  /** 副指标上涨色 */
+  compareColorUp?: string;
+  /** 副指标下跌色 */
+  compareColorDown?: string;
+  /** 副指标持平色 */
+  compareColorFlat?: string;
 }
 
 /** KPI 同比/环比 */

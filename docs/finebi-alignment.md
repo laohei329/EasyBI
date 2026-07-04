@@ -8,7 +8,7 @@
 | 帆软分类 | 帆软典型组件 | EasyBI | 状态 |
 |----------|-------------|--------|------|
 | **图表** | 柱/条/线/面积/饼/环/散点/雷达/漏斗/组合/地图/词云/热力… | bar(含 **orientation** 柱/条), line, area, pie, scatter, radar, funnel, combo, gauge, progress, map, **heatmap**, **wordcloud** | ⚠️ 缺桑基、瀑布等 |
-| **表格** | 明细表、交叉表、分组表 | table, pivot(S2), group_table | ✅ |
+| **表格** | 明细表、透视表、分组表 | table, pivot(S2), group_table | ✅ |
 | **筛选器** | 下拉、树、日期、**数值区间/滑块**、按钮、文本 | select, tree, dateRange, **range**(+variant), button, input | ✅ |
 | **指标** | KPI、仪表盘、进度条 | kpi(**同环比**), gauge, progress | ✅ |
 | **布局** | 文本、图片、Tab、分割线、Web | text, image, tab, divider, **web** | ✅ |
@@ -66,7 +66,7 @@
 | C-14 | 表格条件格式（formatRules cell） | ✅ |
 | C-15 | 条形图（bar + orientation=horizontal） | ✅ |
 | C-16 | 图表预警线/系列着色 | ✅ |
-| C-17 | 交叉表小计合计 | ✅ |
+| C-17 | 透视表小计合计 | ✅ |
 | C-18 | 词云/热力图 | ✅ |
 
 ## 2. 交互模型（帆软核心 → EasyBI 实现）
@@ -119,7 +119,7 @@
 
 ### Phase 2.7 — 组件深化 ✅
 
-- [x] 条形图、预警线/系列着色、交叉表小计、PG 同环比方言、词云/热力
+- [x] 条形图、预警线/系列着色、透视表小计、PG 同环比方言、词云/热力
 
 ### Phase 3 — 数据权限与建模 ✅ 核心
 

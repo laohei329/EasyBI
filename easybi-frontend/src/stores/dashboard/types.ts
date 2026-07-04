@@ -24,6 +24,7 @@ export type DesignerSliceData = {
   themeConfig: DashboardThemeConfig;
   charts: ChartItem[];
   selectedWidgetId: string | null;
+  selectedWidgetIds: string[];
   /** 右侧配置面板：仅显式打开时非空（取消选中即自动进入编辑） */
   configWidgetId: string | null;
   globalFilters: GlobalFilterValue[];
@@ -35,7 +36,16 @@ export type DesignerSliceData = {
   historyIndex: number;
   historyWidgetId: string | null;
   dirty: boolean;
+  /** 布局坐标自上次 PATCH/全量保存后是否有未落库变更 */
+  layoutDirty: boolean;
   layoutPatchEpoch: number;
+  layoutMode: 'desktop' | 'mobile';
+  snapEnabled: boolean;
+  widgetClipboard: {
+    widgets: DashboardLayout['widgets'];
+    scope?: import('../../utils/widgetLayoutScope').WidgetCanvasScope;
+  } | null;
+  remoteLayoutConflict: { message: string } | null;
 };
 
 export type LoadDashboardOptions = {
@@ -71,6 +81,26 @@ export interface DashboardDesignerState extends DesignerSliceData {
   applyGridLayouts: (widgets: DashboardLayout['widgets']) => void;
   commitGridLayouts: (widgets: DashboardLayout['widgets']) => void;
   selectWidget: (widgetId: string | null) => void;
+  selectWidgetWithModifier: (widgetId: string | null, additive: boolean) => void;
+  clearWidgetSelection: () => void;
+  nudgeSelectedWidgets: (dx: number, dy: number) => void;
+  reorderSelectedWidgetsZ: (position: 'front' | 'back', widgetId?: string) => void;
+  copySelectedWidgets: () => void;
+  pasteWidgets: () => void;
+  setLayoutMode: (mode: 'desktop' | 'mobile') => void;
+  setGridCompactType: (compactType: 'vertical' | 'horizontal' | null) => void;
+  setShowGridLines: (show: boolean) => void;
+  setSnapEnabled: (enabled: boolean) => void;
+  setPositionMode: (mode: import('../../types/dashboard').DashboardPositionMode, canvasWidth?: number) => void;
+  setFreeMoveUnit: (moveUnit: number) => void;
+  updateSelectedWidgetsFree: (patch: Partial<import('../../types/dashboard').WidgetFreeRect>) => void;
+  alignSelectedWidgetsFree: (
+    action: import('../../utils/layoutFree').FreeAlignAction,
+    liveCanvasWidth?: number,
+  ) => boolean;
+  setFreeDesignHeight: (designHeight: number) => void;
+  groupSelectedWidgets: () => void;
+  dismissRemoteLayoutConflict: () => void;
   openWidgetConfig: (widgetId: string) => void;
   closeWidgetConfig: () => void;
   updateChart: (chartId: string, patch: Partial<ChartItem>) => void;
@@ -79,13 +109,42 @@ export interface DashboardDesignerState extends DesignerSliceData {
     datasetId: string,
     title?: string,
     configPatch?: Partial<import('../../types/chart').ChartConfig>,
+    placement?: import('../../utils/dashboardLayoutUtils').GridPlacement,
   ) => void;
-  addFilterWidget: (config: import('../../types/dashboard').FilterConfig) => void;
-  addTextWidget: (config?: Partial<import('../../types/dashboard').TextConfig>) => void;
-  addImageWidget: (config?: Partial<import('../../types/dashboard').ImageConfig>) => void;
-  addDividerWidget: (config?: Partial<import('../../types/dashboard').DividerConfig>) => void;
-  addWebWidget: (config?: Partial<import('../../types/dashboard').WebConfig>) => void;
-  addTabWidget: (tabs: import('../../types/dashboard').TabConfig['tabs']) => void;
+  addFilterWidget: (
+    config: import('../../types/dashboard').FilterConfig,
+    placement?: import('../../utils/dashboardLayoutUtils').GridPlacement,
+  ) => void;
+  addTextWidget: (
+    config?: Partial<import('../../types/dashboard').TextConfig>,
+    placement?: import('../../utils/dashboardLayoutUtils').GridPlacement,
+  ) => void;
+  addImageWidget: (
+    config?: Partial<import('../../types/dashboard').ImageConfig>,
+    placement?: import('../../utils/dashboardLayoutUtils').GridPlacement,
+  ) => void;
+  addDividerWidget: (
+    config?: Partial<import('../../types/dashboard').DividerConfig>,
+    placement?: import('../../utils/dashboardLayoutUtils').GridPlacement,
+  ) => void;
+  addWebWidget: (
+    config?: Partial<import('../../types/dashboard').WebConfig>,
+    placement?: import('../../utils/dashboardLayoutUtils').GridPlacement,
+  ) => void;
+  addTabWidget: (
+    tabs: import('../../types/dashboard').TabConfig['tabs'],
+    placement?: import('../../utils/dashboardLayoutUtils').GridPlacement,
+  ) => void;
+  updateTabPaneLayout: (
+    tabWidgetId: string,
+    tabKey: string,
+    widgets: import('../../types/dashboard').DashboardWidget[],
+  ) => void;
+  commitTabPaneLayout: (
+    tabWidgetId: string,
+    tabKey: string,
+    widgets: import('../../types/dashboard').DashboardWidget[],
+  ) => void;
   setTabActiveKey: (tabWidgetId: string, tabKey: string) => void;
   updateWidgetConfig: (widgetId: string, config: Record<string, unknown>) => void;
   updateWidgetLinkage: (
@@ -116,6 +175,7 @@ export interface DashboardDesignerState extends DesignerSliceData {
   canUndo: () => boolean;
   canRedo: () => boolean;
   markClean: () => void;
+  markLayoutClean: () => void;
 }
 
 export type DashboardSetState = (

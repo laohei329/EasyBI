@@ -36,12 +36,9 @@ class OperationAuditQueryServiceTest {
     OperationAuditQueryService queryService;
 
     @Test
-    void listOperations_filtersByTenantAndMapsUsername() {
-        when(userContextService.currentTenantId()).thenReturn("default");
-
+    void listOperations_filtersScopedAndMapsUsername() {
         BiAuditLog row = new BiAuditLog();
         row.setId("log-1");
-        row.setTenantId("default");
         row.setUserId("user-admin");
         row.setAction("dashboard.save");
         row.setResourceType("dashboard");

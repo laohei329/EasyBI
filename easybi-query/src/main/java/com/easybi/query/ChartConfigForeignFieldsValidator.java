@@ -39,19 +39,22 @@ public final class ChartConfigForeignFieldsValidator {
         if (!"kpi".equals(type) && isPresent(config, "kpiCompare")) {
             issues.add("kpiCompare 仅适用于 KPI 图");
         }
+        if (!"kpi".equals(type) && isPresent(config, "kpiStyle")) {
+            issues.add("kpiStyle 仅适用于 KPI 图");
+        }
         if (!"combo".equals(type) && hasNonEmptyArray(config, "comboSeries")) {
             issues.add("comboSeries 仅适用于组合图");
         }
 
         if (!"pivot".equals(family)) {
             if (countFilledDims(config.path("rows")) > 0) {
-                issues.add("rows 仅适用于交叉表");
+                issues.add("rows 仅适用于透视表");
             }
             if (countFilledDims(config.path("columns")) > 0) {
-                issues.add("columns 仅适用于交叉表");
+                issues.add("columns 仅适用于透视表");
             }
             if (isPresent(config, "pivotTotals")) {
-                issues.add("pivotTotals 仅适用于交叉表");
+                issues.add("pivotTotals 仅适用于透视表");
             }
         }
 

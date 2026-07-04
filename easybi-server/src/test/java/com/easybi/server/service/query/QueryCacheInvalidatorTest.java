@@ -25,21 +25,19 @@ class QueryCacheInvalidatorTest {
     QueryCacheInvalidator invalidator;
 
     @Test
-    void evictAfterDashboardMutation_evictsTenantOnly() {
-        invalidator.evictAfterDashboardMutation(
-                "tenant-a",
-                List.of(
+    void evictAfterDashboardMutation_evictsScopedOnly() {
+        invalidator.evictAfterDashboardMutation(List.of(
                         new ChartDto("c1", "w1", "ds-1", "bar", "t1", null),
                         new ChartDto("c2", "w2", "ds-1", "line", "t2", null),
                         new ChartDto("c3", "w3", "ds-2", "table", "t3", null)));
 
-        verify(queryCache).evictByPrefix(CacheKeyGenerator.tenantPrefix("tenant-a"));
+        verify(queryCache).evictByPrefix(CacheKeyGenerator.queryPrefix());
         verifyNoMoreInteractions(queryCache);
     }
 
     @Test
     void evictDataset_usesDatasetPrefix() {
-        invalidator.evictDataset("tenant-a", "ds-9");
-        verify(queryCache).evictByPrefix(eq(CacheKeyGenerator.datasetPrefix("tenant-a", "ds-9")));
+        invalidator.evictDataset("ds-9");
+        verify(queryCache).evictByPrefix(eq(CacheKeyGenerator.datasetPrefix("ds-9")));
     }
 }

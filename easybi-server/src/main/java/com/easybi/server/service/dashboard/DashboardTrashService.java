@@ -8,9 +8,7 @@ import com.easybi.server.dto.DashboardTrashSummary;
 import com.easybi.server.dto.VersionResponse;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.security.DashboardAccessPolicy;
-import com.easybi.server.security.PermissionChecker;
 import com.easybi.server.security.ResourceAccessService;
-import com.easybi.server.security.UserContextService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -26,29 +24,25 @@ public class DashboardTrashService {
 
     private final DashboardSupport support;
     private final DashboardAccessPolicy dashboardAccessPolicy;
-    private final PermissionChecker permissionChecker;
-    private final UserContextService userContextService;
+    private final ResourceAccessService resourceAccessService;
 
     public DashboardTrashService(DashboardSupport support,
                                  DashboardAccessPolicy dashboardAccessPolicy,
-                                 PermissionChecker permissionChecker,
-                                 UserContextService userContextService) {
+                                 ResourceAccessService resourceAccessService) {
         this.support = support;
         this.dashboardAccessPolicy = dashboardAccessPolicy;
-        this.permissionChecker = permissionChecker;
-        this.userContextService = userContextService;
+        this.resourceAccessService = resourceAccessService;
     }
 
     public List<DashboardTrashSummary> listTrash() {
-        permissionChecker.requirePermission("dashboard:manage");
-        String tenantId = userContextService.currentTenantId();
         return support.dashboardMapper().selectList(new LambdaQueryWrapper<BiDashboard>()
-                        .eq(BiDashboard::getTenantId, tenantId)
                         .isNotNull(BiDashboard::getDeletedAt)
                         .orderByDesc(BiDashboard::getDeletedAt))
                 .stream()
+                .filter(d -> resourceAccessService.canDashboardManage(d))
                 .map(d -> new DashboardTrashSummary(
-                        d.getId(), d.getName(), d.getDescription(), d.getVersion(), d.getDeletedAt()))
+                        d.getId(), d.getName(), d.getDescription(), d.getVersion(), d.getDeletedAt(),
+                        resourceAccessService.canDashboardManage(d)))
                 .toList();
     }
 
@@ -60,7 +54,6 @@ public class DashboardTrashService {
         LocalDateTime now = LocalDateTime.now();
         int updated = support.dashboardMapper().update(null, new UpdateWrapper<BiDashboard>()
                 .eq("id", id)
-                .eq("tenant_id", dashboard.getTenantId())
                 .isNotNull("deleted_at")
                 .set("deleted_at", null)
                 .set("updated_at", now));

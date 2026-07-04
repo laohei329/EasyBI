@@ -5,6 +5,7 @@ import { initialState } from './dashboard/sliceBuilders';
 import { createLayoutActions, createChartEditActions } from './dashboard/layoutActions';
 import { createWidgetActions } from './dashboard/widgetActions';
 import { createSessionActions, createInteractionActions } from './dashboard/interactionActions';
+import { createSelectionActions } from './dashboard/selectionActions';
 
 export type {
   DesignerSliceData,
@@ -20,6 +21,7 @@ export const useDashboardStore = create<DashboardDesignerState>((set, get) => ({
   ...createLayoutActions(set, get),
   ...createChartEditActions(set, get),
   ...createWidgetActions(set, get),
+  ...createSelectionActions(set, get),
   ...createInteractionActions(set, get),
 }));
 

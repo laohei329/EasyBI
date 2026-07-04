@@ -5,6 +5,7 @@ import {
   pushHistoryStack,
   recordCurrentHistory,
   snapshotOf,
+  snapshotLayoutOnly,
 } from './historyHelpers';
 import type { DashboardDesignerState } from './types';
 
@@ -51,5 +52,15 @@ describe('historyHelpers', () => {
       (partial) => patches.push(partial),
     );
     expect(patches[0].history?.[0].charts).toHaveLength(1);
+  });
+
+  it('snapshotLayoutOnly reuses baseline charts reference', () => {
+    const baseline = snapshotOf(emptyState());
+    baseline.charts = [{ id: 'c1', widgetId: 'w1', datasetId: 'ds', chartType: 'bar', title: 'T', config: { chartType: 'bar' } }];
+    const state = emptyState();
+    state.layoutConfig.widgets = [{ id: 'w1', type: 'chart', x: 1, y: 2, w: 4, h: 4 }];
+    const snap = snapshotLayoutOnly(state, baseline);
+    expect(snap.charts).toBe(baseline.charts);
+    expect(snap.layoutConfig.widgets[0].x).toBe(1);
   });
 });

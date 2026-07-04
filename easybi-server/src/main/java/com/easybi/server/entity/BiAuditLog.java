@@ -10,7 +10,6 @@ public class BiAuditLog {
 
     @TableId
     private String id;
-    private String tenantId;
     private String userId;
     private String action;
     private String resourceType;
@@ -30,13 +29,6 @@ public class BiAuditLog {
         this.id = id;
     }
 
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
-    }
 
     public String getUserId() {
         return userId;

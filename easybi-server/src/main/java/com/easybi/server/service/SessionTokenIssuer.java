@@ -44,16 +44,15 @@ public class SessionTokenIssuer {
         EasyBiUserDetails liveDetails = liveSessionAuthorityService.resolveAndRefreshContext(userDetails.getUserId());
         List<String> roles = liveDetails.getRoles();
         List<String> permissions = liveDetails.getPermissions();
-        String tenantId = liveDetails.getTenantId() != null ? liveDetails.getTenantId() : "default";
         String accessJti = UUID.randomUUID().toString();
         String refreshJti = UUID.randomUUID().toString();
         String accessToken = jwtTokenProvider.createAccessToken(
-                liveDetails.getUserId(), liveDetails.getUsername(), tenantId, accessJti);
+                liveDetails.getUserId(), liveDetails.getUsername(), accessJti);
         String refreshToken = jwtTokenProvider.createRefreshToken(
-                liveDetails.getUserId(), liveDetails.getUsername(), tenantId, refreshJti);
+                liveDetails.getUserId(), liveDetails.getUsername(), refreshJti);
         activeAccessTokenService.setActiveJti(
                 liveDetails.getUserId(), accessJti, jwtProperties.accessExpirationMinutes());
-        refreshTokenService.register(refreshJti, liveDetails.getUserId(), tenantId, jwtTokenProvider.refreshTokenExpiry());
+        refreshTokenService.register(refreshJti, liveDetails.getUserId(), jwtTokenProvider.refreshTokenExpiry());
 
         if (user == null) {
             user = userMapper.selectById(userDetails.getUserId());
@@ -67,7 +66,6 @@ public class SessionTokenIssuer {
                 jwtProperties.accessExpirationMinutes() * 60L,
                 liveDetails.getUsername(),
                 displayName,
-                tenantId,
                 roles,
                 permissions,
                 mustChangePassword,

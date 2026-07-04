@@ -21,24 +21,15 @@ public class EasyBiUserDetails implements UserDetails {
     private final boolean active;
     private final String dataScopeJson;
     private final boolean skipRowLevel;
-    private final String tenantId;
 
     public EasyBiUserDetails(String userId, String username, String passwordHash,
                              List<String> roles, List<String> permissions, boolean active) {
-        this(userId, username, passwordHash, roles, List.of(), permissions, active, null, false,
-                com.easybi.common.EasyBIConstants.DEFAULT_TENANT_ID);
+        this(userId, username, passwordHash, roles, List.of(), permissions, active, null, false);
     }
 
     public EasyBiUserDetails(String userId, String username, String passwordHash,
                              List<String> roles, List<String> roleIds, List<String> permissions,
                              boolean active, String dataScopeJson, boolean skipRowLevel) {
-        this(userId, username, passwordHash, roles, roleIds, permissions, active, dataScopeJson,
-                skipRowLevel, com.easybi.common.EasyBIConstants.DEFAULT_TENANT_ID);
-    }
-
-    public EasyBiUserDetails(String userId, String username, String passwordHash,
-                             List<String> roles, List<String> roleIds, List<String> permissions,
-                             boolean active, String dataScopeJson, boolean skipRowLevel, String tenantId) {
         this.userId = userId;
         this.username = username;
         this.passwordHash = passwordHash;
@@ -48,9 +39,6 @@ public class EasyBiUserDetails implements UserDetails {
         this.active = active;
         this.dataScopeJson = dataScopeJson;
         this.skipRowLevel = skipRowLevel;
-        this.tenantId = tenantId != null && !tenantId.isBlank()
-                ? tenantId
-                : com.easybi.common.EasyBIConstants.DEFAULT_TENANT_ID;
     }
 
     public String getUserId() {
@@ -75,10 +63,6 @@ public class EasyBiUserDetails implements UserDetails {
 
     public boolean isSkipRowLevel() {
         return skipRowLevel;
-    }
-
-    public String getTenantId() {
-        return tenantId;
     }
 
     @Override

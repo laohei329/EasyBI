@@ -6,7 +6,7 @@ import com.easybi.query.ChartQueryResult;
 import com.easybi.server.dto.ChartPreviewRequest;
 import com.easybi.server.dto.ChartQueryApiRequest;
 import com.easybi.server.dto.DashboardQueryRequest;
-import com.easybi.server.security.PermissionChecker;
+import com.easybi.server.security.RequirePermission;
 import com.easybi.server.service.query.ChartQueryService;
 import com.easybi.server.service.query.DashboardQueryService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -21,33 +21,29 @@ public class QueryController {
 
     private final ChartQueryService chartQueryService;
     private final DashboardQueryService dashboardQueryService;
-    private final PermissionChecker permissionChecker;
 
     public QueryController(ChartQueryService chartQueryService,
-                           DashboardQueryService dashboardQueryService,
-                           PermissionChecker permissionChecker) {
+                           DashboardQueryService dashboardQueryService) {
         this.chartQueryService = chartQueryService;
         this.dashboardQueryService = dashboardQueryService;
-        this.permissionChecker = permissionChecker;
     }
 
+    /** 资源 edit ACL（chartConfig / overrides）在 Service 层强制，此处仅全局进门。 */
     @PostMapping("/chart")
+    @RequirePermission(Permissions.DASHBOARD_VIEW)
     public R<ChartQueryResult> queryChart(@Valid @RequestBody ChartQueryApiRequest request,
                                           HttpServletResponse response) {
-        permissionChecker.requirePermission(Permissions.DASHBOARD_VIEW);
-        if (request.chartConfig() != null && !request.chartConfig().isNull()) {
-            permissionChecker.requirePermission(Permissions.DASHBOARD_MANAGE);
-        }
         ChartQueryResult result = chartQueryService.queryChart(
                 request.chartId(), request.chartConfig(), request.runtimeFilters());
         response.setHeader("X-Cache-Hit", String.valueOf(result.cacheHit()));
         return R.ok(result);
     }
 
+    /** 设计器草稿预览：无 chartId 时须 dataset edit；有 chartId 时须 dashboard edit（见 ChartQueryService）。 */
     @PostMapping("/preview")
+    @RequirePermission(Permissions.DASHBOARD_VIEW)
     public R<ChartQueryResult> queryPreview(@Valid @RequestBody ChartPreviewRequest request,
                                             HttpServletResponse response) {
-        permissionChecker.requirePermission(Permissions.DASHBOARD_MANAGE);
         ChartQueryResult result = chartQueryService.queryChartPreview(
                 request.chartId(),
                 request.datasetId(),
@@ -59,16 +55,10 @@ public class QueryController {
     }
 
     @PostMapping("/dashboard/{id}")
+    @RequirePermission(Permissions.DASHBOARD_VIEW)
     public R<List<ChartQueryResult>> queryDashboard(@PathVariable("id") String id,
-                                                   @RequestBody(required = false) DashboardQueryRequest body,
+                                                   @Valid @RequestBody(required = false) DashboardQueryRequest body,
                                                    HttpServletResponse response) {
-        permissionChecker.requirePermission(Permissions.DASHBOARD_VIEW);
-        if (body != null && body.chartConfigOverrides() != null && !body.chartConfigOverrides().isEmpty()) {
-            permissionChecker.requirePermission(Permissions.DASHBOARD_MANAGE);
-        }
-        if (body != null && body.draftCharts() != null && !body.draftCharts().isEmpty()) {
-            permissionChecker.requirePermission(Permissions.DASHBOARD_MANAGE);
-        }
         List<String> widgetIds = body != null ? body.widgetIds() : null;
         List<ChartQueryResult> results = dashboardQueryService.queryDashboard(
                 id,

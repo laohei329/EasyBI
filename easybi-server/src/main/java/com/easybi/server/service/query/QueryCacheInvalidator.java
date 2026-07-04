@@ -9,7 +9,7 @@ import java.util.Collection;
 import java.util.List;
 
 /**
- * 查询 L2 缓存失效（按 tenant / dataset 前缀）。
+ * 查询 L2 缓存失效（按 dataset 前缀）。
  */
 @Component
 public class QueryCacheInvalidator {
@@ -20,26 +20,19 @@ public class QueryCacheInvalidator {
         this.queryCache = queryCache;
     }
 
-    public void evictDataset(String tenantId, String datasetId) {
-        if (tenantId == null || tenantId.isBlank() || datasetId == null || datasetId.isBlank()) {
+    public void evictDataset(String datasetId) {
+        if (datasetId == null || datasetId.isBlank()) {
             return;
         }
-        queryCache.evictByPrefix(CacheKeyGenerator.datasetPrefix(tenantId, datasetId));
+        queryCache.evictByPrefix(CacheKeyGenerator.datasetPrefix(datasetId));
     }
 
-    public void evictTenant(String tenantId) {
-        if (tenantId == null || tenantId.isBlank()) {
-            return;
-        }
-        queryCache.evictByPrefix(CacheKeyGenerator.tenantPrefix(tenantId));
+    /** 仪表盘保存/布局变更/回滚后：全局查询缓存失效（覆盖已删图表/数据集）。 */
+    public void evictAfterDashboardMutation(Collection<String> datasetIds) {
+        queryCache.evictByPrefix(CacheKeyGenerator.queryPrefix());
     }
 
-    /** 仪表盘保存/布局变更/回滚后：租户级失效（覆盖已删图表/数据集，避免重复 dataset+tenant 双扫）。 */
-    public void evictAfterDashboardMutation(String tenantId, Collection<String> datasetIds) {
-        evictTenant(tenantId);
-    }
-
-    public void evictAfterDashboardMutation(String tenantId, List<ChartDto> charts) {
-        evictTenant(tenantId);
+    public void evictAfterDashboardMutation(List<ChartDto> charts) {
+        queryCache.evictByPrefix(CacheKeyGenerator.queryPrefix());
     }
 }

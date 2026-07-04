@@ -34,7 +34,7 @@ export function clampPreviewHeight(height: number, viewport: ViewportSize): numb
 /** 按屏幕与黄金比例计算默认尺寸（宽/高 = φ） */
 export function defaultGoldenPreviewSize(viewport: ViewportSize): Pick<PreviewWindowRect, 'width' | 'height'> {
   let width = clampPreviewWidth(Math.floor(viewport.width * DEFAULT_VIEWPORT_RATIO_W), viewport);
-  let height = clampPreviewHeight(Math.round(width / PREVIEW_GOLDEN_RATIO), viewport);
+  const height = clampPreviewHeight(Math.round(width / PREVIEW_GOLDEN_RATIO), viewport);
   if (height * PREVIEW_GOLDEN_RATIO > width) {
     width = clampPreviewWidth(Math.round(height * PREVIEW_GOLDEN_RATIO), viewport);
   }

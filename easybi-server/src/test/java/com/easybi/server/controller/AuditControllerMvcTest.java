@@ -1,6 +1,7 @@
 package com.easybi.server.controller;
 
 import com.easybi.common.result.PageResult;
+import com.easybi.server.config.AopMvcTestConfig;
 import com.easybi.server.config.GlobalExceptionHandler;
 import com.easybi.server.dto.OperationAuditEntry;
 import com.easybi.server.dto.QueryAuditEntry;
@@ -31,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = AuditController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(GlobalExceptionHandler.class)
+@Import({GlobalExceptionHandler.class, AopMvcTestConfig.class})
 class AuditControllerMvcTest {
 
     @Autowired
@@ -52,7 +53,7 @@ class AuditControllerMvcTest {
                 "user-1", "admin", "",
                 List.of("admin"), List.of("role-admin"),
                 List.of("audit:view", "dashboard:manage"),
-                true, null, true, "default");
+                true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
     }

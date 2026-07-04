@@ -14,11 +14,12 @@ public record DatasetResponse(
         Integer cacheTtl,
         JsonNode schemaSnapshot,
         String description,
-        String categoryId,
         boolean publishSafe,
         List<DatasetFieldDto> fields,
         List<DatasetRelationDto> relations,
         LocalDateTime createdAt,
-        LocalDateTime updatedAt
+        LocalDateTime updatedAt,
+        boolean canManage,
+        boolean canResourceManage
 ) {
 }

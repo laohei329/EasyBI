@@ -7,10 +7,12 @@ import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { fetchSession } from '../../api/auth';
 import { useAuthStore } from '../../stores/useAuthStore';
+import { defaultHomePath } from '../../utils/defaultHomePath';
 
 export default function ChangePasswordPage() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const mustChangePassword = useAuthStore((s) => s.mustChangePassword);
+  const user = useAuthStore((s) => s.user);
   const changePassword = useAuthStore((s) => s.changePassword);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -23,7 +25,8 @@ export default function ChangePasswordPage() {
     return <Navigate to="/login" replace />;
   }
   if (!mustChangePassword) {
-    return <Navigate to="/dashboards" replace />;
+    const home = defaultHomePath(user) ?? '/login';
+    return <Navigate to={home} replace />;
   }
 
   const onFinish = async (values: { currentPassword: string; newPassword: string; confirm: string }) => {

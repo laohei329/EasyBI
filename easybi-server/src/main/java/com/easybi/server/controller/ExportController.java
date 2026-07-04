@@ -4,8 +4,9 @@ import com.easybi.common.result.R;
 import com.easybi.common.constants.Permissions;
 import com.easybi.server.dto.ExportChartRequest;
 import com.easybi.server.dto.ExportTaskResponse;
-import com.easybi.server.security.PermissionChecker;
+import com.easybi.server.security.RequirePermission;
 import com.easybi.server.service.ExportService;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -18,18 +19,17 @@ import java.util.List;
 public class ExportController {
 
     private final ExportService exportService;
-    private final PermissionChecker permissionChecker;
 
-    public ExportController(ExportService exportService, PermissionChecker permissionChecker) {
+    public ExportController(ExportService exportService) {
         this.exportService = exportService;
-        this.permissionChecker = permissionChecker;
     }
 
+  /** chartConfigOverrides 的资源 edit ACL 在 ExportService 内强制。 */
     @PostMapping("/chart/{chartId}/excel")
+    @RequirePermission(Permissions.DASHBOARD_VIEW)
     public ResponseEntity<byte[]> exportChartExcel(
             @PathVariable("chartId") String chartId,
-            @RequestBody(required = false) ExportChartRequest body) {
-        requireChartExportPermission(body);
+            @Valid @RequestBody(required = false) ExportChartRequest body) {
         byte[] bytes = exportService.exportChartExcel(chartId, body);
         String filename = "chart-" + chartId + ".xlsx";
         return ResponseEntity.ok()
@@ -40,28 +40,28 @@ public class ExportController {
     }
 
     @PostMapping("/chart/{chartId}/excel/async")
+    @RequirePermission(Permissions.DASHBOARD_VIEW)
     public R<ExportTaskResponse> exportChartExcelAsync(
             @PathVariable("chartId") String chartId,
-            @RequestBody(required = false) ExportChartRequest body) {
-        requireChartExportPermission(body);
+            @Valid @RequestBody(required = false) ExportChartRequest body) {
         return R.ok(exportService.submitChartExportAsync(chartId, body));
     }
 
     @GetMapping("/tasks")
+    @RequirePermission(Permissions.DASHBOARD_VIEW)
     public R<List<ExportTaskResponse>> listTasks() {
-        permissionChecker.requirePermission(Permissions.DASHBOARD_VIEW);
         return R.ok(exportService.listMyTasks());
     }
 
     @GetMapping("/tasks/{taskId}")
+    @RequirePermission(Permissions.DASHBOARD_VIEW)
     public R<ExportTaskResponse> getTask(@PathVariable("taskId") String taskId) {
-        permissionChecker.requirePermission(Permissions.DASHBOARD_VIEW);
         return R.ok(exportService.getTask(taskId));
     }
 
     @GetMapping("/tasks/{taskId}/download")
+    @RequirePermission(Permissions.DASHBOARD_VIEW)
     public ResponseEntity<byte[]> downloadTask(@PathVariable("taskId") String taskId) {
-        permissionChecker.requirePermission(Permissions.DASHBOARD_VIEW);
         BiExportTaskMeta meta = resolveTaskMeta(taskId);
         byte[] bytes = exportService.downloadTaskFile(taskId);
         return ResponseEntity.ok()
@@ -70,13 +70,6 @@ public class ExportController {
                 .contentType(MediaType.parseMediaType(
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(bytes);
-    }
-
-    private void requireChartExportPermission(ExportChartRequest body) {
-        permissionChecker.requirePermission(Permissions.DASHBOARD_VIEW);
-        if (body != null && body.chartConfigOverrides() != null && !body.chartConfigOverrides().isEmpty()) {
-            permissionChecker.requirePermission(Permissions.DASHBOARD_MANAGE);
-        }
     }
 
     private BiExportTaskMeta resolveTaskMeta(String taskId) {

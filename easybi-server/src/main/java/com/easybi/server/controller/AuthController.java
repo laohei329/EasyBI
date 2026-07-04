@@ -40,7 +40,7 @@ public class AuthController {
 
     @GetMapping("/session")
     public R<AuthSessionResponse> session() {
-        return R.ok(authService.currentSession());
+        return R.ok(authService.currentSession().orElse(null));
     }
 
     @PostMapping("/login")
@@ -64,10 +64,12 @@ public class AuthController {
     @PostMapping("/refresh")
     public R<AuthSessionResponse> refresh(HttpServletRequest httpRequest,
                                           HttpServletResponse httpResponse) {
-        String refreshToken = authCookieService.readRefreshToken(httpRequest)
-                .orElseThrow(() -> new BizException(400, "refreshToken cookie is required"));
+        var refreshToken = authCookieService.readRefreshToken(httpRequest);
+        if (refreshToken.isEmpty()) {
+            return R.ok(null);
+        }
         String clientKey = clientIpResolver.resolve(httpRequest);
-        AuthResult result = authService.refresh(refreshToken, clientKey);
+        AuthResult result = authService.refresh(refreshToken.get(), clientKey);
         authCookieService.writeTokenCookies(httpResponse, result.accessToken(), result.refreshToken());
         return R.ok(result.session());
     }

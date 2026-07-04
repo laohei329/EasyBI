@@ -4,8 +4,8 @@
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { Card, Layout, message } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useBlocker, useNavigate, useParams } from 'react-router-dom';
-import { fetchDashboard, saveDashboard } from '../../api/dashboard';
+import { useBlocker, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { fetchDashboard, saveDashboard, checkPublishReadiness } from '../../api/dashboard';
 import { axiosErrorMessage, isAxiosConflictError } from '../../api/request';
 import { invalidateDashboardQueries, queryKeys } from '../../api/queryKeys';
 import { fetchDatasets } from '../../api/dataset';
@@ -16,7 +16,10 @@ import {
   collectDashboardValidationIssues,
   formatDashboardValidationIssues,
 } from '../../utils/validateDashboard';
-import { syncLayoutWidgets } from './dashboardLayout';
+import {
+  formatPublishReadinessIssues,
+} from '../../utils/validatePublishReadiness';
+import { defaultTabPanes, syncLayoutWidgets } from './dashboardLayout';
 import {
   buildDesignerDashboardQuery,
   chartsDraftSnapshot,
@@ -25,7 +28,7 @@ import {
 } from '../../utils/designerChartDraft';
 import { flushDesignerChartFormToStore } from './designer/designerChartFormFlush';
 import QueryErrorAlert from '../../components/query/QueryErrorAlert';
-import DashboardGrid from '../../components/dashboard/DashboardGrid';
+import DashboardCanvas from '../../components/dashboard/DashboardCanvas';
 import { useDatasetFieldsMap } from '../../hooks/useDatasetFieldsMap';
 import { useDesignerInteractionActions, useDesignerInteractionState, useDesignerLayoutState, useDesignerSessionActions, useDesignerWidgetActions } from '../../hooks/useDesignerSelectors';
 import { useAuthStore } from '../../stores/useAuthStore';
@@ -42,6 +45,13 @@ import DesignerToolbar from './designer/DesignerToolbar';
 import { resolveChart, resolveConfigPanelView } from './designer/designerConfigPanelUtils';
 import ResizablePanel from '../../components/ResizablePanel';
 import { preloadDesignerChartPlugins } from '../../plugins/charts/registry';
+import { useLayoutAutoPatch } from '../../hooks/useLayoutAutoPatch';
+import { useDesignerKeyboard } from '../../hooks/useDesignerKeyboard';
+import { handleDesignerComponentDrop } from './designer/designerComponentDrop';
+import type { ComponentDropPayload } from '../../utils/dashboardLayoutUtils';
+import type { GridPlacement } from '../../utils/dashboardLayoutUtils';
+import { computeRowHeightRatio } from '../../utils/dashboardLayoutUtils';
+import { useDashboardGridWidth } from '../../hooks/useDashboardRuntime';
 
 const { Sider, Content } = Layout;
 
@@ -59,19 +69,25 @@ export default function DashboardDesignerPage() {
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [gridWidth, setGridWidth] = useState(900);
   const [configPanelWidth, setConfigPanelWidth] = useState(readConfigPanelWidth);
   const [previewDismissed, setPreviewDismissed] = useState(false);
   const prevPreviewChartKeyRef = useRef<string | null>(null);
-  const [categoryId, setCategoryId] = useState<string | undefined>();
 
   const { switchDashboard, loadDashboard, discardSliceCache, reset, markClean, setVersion } =
     useDesignerSessionActions();
-  const { layoutConfig, charts, selectedWidgetId, dirty, version } = useDesignerLayoutState();
+  const {
+    layoutConfig,
+    charts,
+    selectedWidgetId,
+    selectedWidgetIds,
+    layoutMode,
+    snapEnabled,
+    dirty,
+  } = useDesignerLayoutState();
   const {
     applyGridLayouts,
     commitGridLayouts,
-    selectWidget,
+    selectWidgetWithModifier,
     openWidgetConfig,
     addChart,
     addFilterWidget,
@@ -80,6 +96,8 @@ export default function DashboardDesignerPage() {
     addDividerWidget,
     addWebWidget,
     addTabWidget,
+    updateTabPaneLayout,
+    commitTabPaneLayout,
     setTabActiveKey,
   } = useDesignerWidgetActions();
   const {
@@ -107,27 +125,77 @@ export default function DashboardDesignerPage() {
       dirty && currentLocation.pathname !== nextLocation.pathname,
   );
 
-  const handleLayoutCommit = (widgets: DashboardWidget[]) => {
-    commitGridLayouts(widgets);
-  };
-
-  useEffect(() => {
-    void preloadDesignerChartPlugins();
-  }, []);
-
   const { data: dashboard, isLoading, isError, error } = useQuery({
     queryKey: queryKeys.dashboard(id!),
     queryFn: () => fetchDashboard(id!),
     enabled: !!id,
   });
 
+  const canEdit = dashboard?.canEdit === true;
+  const editDenied = !!dashboard && !dashboard.canEdit;
+
+  useEffect(() => {
+    if (!isLoading && editDenied) {
+      message.warning('无权编辑此仪表盘');
+    }
+  }, [isLoading, editDenied]);
+
+  const { onLayoutCommitted } = useLayoutAutoPatch(id, canEdit);
+  useDesignerKeyboard(canEdit);
+
+  const handleLayoutCommit = (widgets: DashboardWidget[]) => {
+    commitGridLayouts(widgets);
+    onLayoutCommitted(widgets);
+  };
+
+  const handleTabPaneLayoutCommit = (tabWidgetId: string, tabKey: string, widgets: DashboardWidget[]) => {
+    commitTabPaneLayout(tabWidgetId, tabKey, widgets);
+    onLayoutCommitted(widgets);
+  };
+
+  const handleComponentDrop = (payload: ComponentDropPayload, placement: GridPlacement) => {
+    handleDesignerComponentDrop(
+      {
+        addChart,
+        addFilterWidget,
+        addTextWidget,
+        addImageWidget,
+        addDividerWidget,
+        addWebWidget,
+        addTabWidget,
+      },
+      payload,
+      placement,
+      defaultDatasetId,
+    );
+  };
+
+  useEffect(() => {
+    void preloadDesignerChartPlugins();
+  }, []);
+
   useDashboardWebSocket({
     dashboardId: id,
     authenticated: true,
     currentUsername: user?.username,
     onUpdated: (event) => {
+      const state = useDashboardStore.getState();
+      if (
+        event.trigger === 'patchLayout' &&
+        event.actorUsername &&
+        event.actorUsername !== user?.username &&
+        state.dirty
+      ) {
+        useDashboardStore.setState({
+          remoteLayoutConflict: {
+            message: `${event.actorUsername} 已更新布局（v${event.version ?? '?'}），本地未保存修改可能冲突`,
+          },
+        });
+        message.warning('他人已更新布局，请注意保存冲突');
+        return;
+      }
       message.info(dashboardUpdateMessage(event));
-      if (!useDashboardStore.getState().dirty && id) {
+      if (!state.dirty && id) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard(id) });
       }
     },
@@ -136,6 +204,7 @@ export default function DashboardDesignerPage() {
   const { data: datasets = [] } = useQuery({
     queryKey: queryKeys.datasets(),
     queryFn: fetchDatasets,
+    enabled: canEdit,
   });
 
   const datasetOptions = useMemo(
@@ -149,7 +218,7 @@ export default function DashboardDesignerPage() {
     () => charts.map((c) => c.datasetId).filter((id): id is string => !!id),
     [charts],
   );
-  const datasetFieldsByDatasetId = useDatasetFieldsMap(datasetIds);
+  const datasetFieldsByDatasetId = useDatasetFieldsMap(datasetIds, canEdit);
 
   const chartsDraftKey = useMemo(() => chartsDraftSnapshot(charts), [charts]);
   const [debouncedDraftKey, setDebouncedDraftKey] = useState(chartsDraftKey);
@@ -201,7 +270,7 @@ export default function DashboardDesignerPage() {
         mergeConfigIncompleteQueryResults(state.charts, results),
       );
     },
-    enabled: !!id && charts.length > 0,
+    enabled: !!id && charts.length > 0 && canEdit,
     staleTime: 0,
     placeholderData: keepPreviousData,
   });
@@ -283,32 +352,24 @@ export default function DashboardDesignerPage() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirty]);
 
-  useEffect(() => {
-    if (isLoading || !dashboard) return;
-    const el = containerRef.current;
-    if (!el) return;
-    const update = () => setGridWidth(Math.max(320, el.clientWidth - 16));
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [isLoading, dashboard]);
-
-  useEffect(() => {
-    if (dashboard) {
-      setCategoryId(dashboard.categoryId ?? undefined);
-    }
-  }, [dashboard?.id, dashboard?.categoryId]);
+  const { gridWidth } = useDashboardGridWidth(containerRef, [isLoading, dashboard], { mode: 'design' });
 
   const saveMutation = useMutation({
     mutationFn: () => {
       const state = useDashboardStore.getState();
+      const syncedLayout = syncLayoutWidgets(state.layoutConfig, state.charts);
       return saveDashboard(id!, {
         version: state.version,
         name: state.name,
         description: state.description,
-        categoryId: categoryId ?? null,
-        layoutConfig: syncLayoutWidgets(state.layoutConfig, state.charts),
+        layoutConfig: {
+          ...syncedLayout,
+          grid: {
+            ...syncedLayout.grid,
+            designWidth: gridWidth,
+            rowHeightRatio: computeRowHeightRatio(gridWidth, syncedLayout),
+          },
+        },
         themeConfig: state.themeConfig,
         charts: state.charts,
       });
@@ -342,16 +403,40 @@ export default function DashboardDesignerPage() {
     },
   });
 
-  const handleSave = () => {
+  const [publishCheckPending, setPublishCheckPending] = useState(false);
+
+  const handleSave = async () => {
+    if (!dashboard?.canEdit) {
+      message.error('当前账号无编辑权限');
+      return;
+    }
     flushDesignerChartFormToStore();
     const state = useDashboardStore.getState();
-    const issues = collectDashboardValidationIssues(
-      state.charts,
-      syncLayoutWidgets(state.layoutConfig, state.charts),
-    );
+    const syncedLayout = syncLayoutWidgets(state.layoutConfig, state.charts);
+    const issues = collectDashboardValidationIssues(state.charts, syncedLayout);
     if (issues.length) {
       message.error(`配置不完整，无法保存：${formatDashboardValidationIssues(issues)}`);
       return;
+    }
+    if (dashboard?.published && dashboard.publishRequireAuth === false) {
+      setPublishCheckPending(true);
+      try {
+        const readiness = await checkPublishReadiness(id!, {
+          requireAuth: false,
+          charts: state.charts,
+        });
+        if (readiness.issues.length) {
+          message.error(
+            `已匿名发布，当前配置不满足公开约束：${formatPublishReadinessIssues(readiness.issues)}`,
+          );
+          return;
+        }
+      } catch (e: unknown) {
+        message.error(axiosErrorMessage(e));
+        return;
+      } finally {
+        setPublishCheckPending(false);
+      }
     }
     saveMutation.mutate();
   };
@@ -359,6 +444,9 @@ export default function DashboardDesignerPage() {
   if (!id) return <Card>无效 ID</Card>;
   if (isError) return <QueryErrorAlert error={error} variant="page" title="设计器加载失败" />;
   if (isLoading || !dashboard) return <Card loading title="加载设计器" />;
+  if (editDenied) {
+    return <Navigate to={`/dashboards/${id}`} replace />;
+  }
 
   const canvasBg = themeConfig.canvasBackground ?? '#fafafa';
 
@@ -366,49 +454,54 @@ export default function DashboardDesignerPage() {
     <div style={{ ...themeToCssVars(themeConfig) }}>
       <DesignerToolbar
         dashboardId={id}
-        saving={saveMutation.isPending}
+        saving={saveMutation.isPending || publishCheckPending}
         onSave={handleSave}
-        categoryId={categoryId}
-        onCategoryChange={setCategoryId}
+        showVersionHistory={!!dashboard.canResourceManage}
         chartPreviewAvailable={!!previewChart}
         chartPreviewOpen={previewDrawerOpen}
         onToggleChartPreview={() => setPreviewDismissed((v) => !v)}
+        canvasGridWidth={gridWidth}
       />
       <div style={{ position: 'relative' }}>
       <Layout style={{ minHeight: 560, background: canvasBg }}>
         <Sider width={160} theme="light" style={{ padding: 8 }}>
           <ComponentPanel
             defaultDatasetId={defaultDatasetId}
+            canEdit={canEdit}
             onAddChart={addChart}
             onAddFilter={(cfg) => addFilterWidget(cfg)}
             onAddText={(cfg) => addTextWidget(cfg)}
             onAddImage={() => addImageWidget()}
             onAddDivider={() => addDividerWidget()}
             onAddWeb={() => addWebWidget()}
-            onAddTab={() =>
-              addTabWidget([
-                { key: 'tab1', label: '页签一', widgetIds: [] },
-                { key: 'tab2', label: '页签二', widgetIds: [] },
-              ])
-            }
+            onAddTab={() => addTabWidget(defaultTabPanes())}
           />
         </Sider>
         <Content ref={containerRef} style={{ padding: 8, minWidth: 0 }}>
-          <DashboardGrid
+          <DashboardCanvas
             layout={layoutConfig}
             themeConfig={themeConfig}
             charts={charts}
             queryMap={queryMap}
             queryPending={batchFetching}
             width={gridWidth}
-            editable
+            editable={canEdit}
+            layoutMode={layoutMode}
             selectedWidgetId={selectedWidgetId}
+            selectedWidgetIds={selectedWidgetIds}
+            snapEnabled={snapEnabled}
+            showGridLines={layoutConfig.grid?.showGridLines}
             globalFilters={globalFilters}
             linkageHighlight={linkageHighlight}
-            onSelectWidget={selectWidget}
+            onSelectWidget={(widgetId, opts) =>
+              selectWidgetWithModifier(widgetId, !!opts?.additive)
+            }
             onOpenWidgetConfig={openWidgetConfig}
+            onComponentDrop={handleComponentDrop}
             tabActiveKeys={tabActiveKeys}
             onTabChange={setTabActiveKey}
+            onTabPaneLayoutChange={updateTabPaneLayout}
+            onTabPaneLayoutCommit={handleTabPaneLayoutCommit}
             onFilterChange={(widgetId, field, value, valueTo, values) =>
               setGlobalFilter(widgetId, field, value, valueTo, values)
             }
@@ -445,6 +538,7 @@ export default function DashboardDesignerPage() {
             batchLoading={batchFetching}
             previewDrawerOpen={previewDrawerOpen}
             onOpenPreview={() => setPreviewDismissed(false)}
+            canEdit={canEdit}
           />
         </ResizablePanel>
       </Layout>

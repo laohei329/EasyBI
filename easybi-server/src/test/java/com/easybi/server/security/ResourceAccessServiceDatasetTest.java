@@ -18,8 +18,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,24 +32,23 @@ class ResourceAccessServiceDatasetTest {
     @Mock
     UserContextService userContextService;
     @Mock
-    TenantGuard tenantGuard;
+    ResourceGuard resourceGuard;
 
     @InjectMocks
     ResourceAccessService resourceAccessService;
 
     @BeforeEach
     void viewerWithExplicitAllow() {
-        when(userContextService.currentTenantId()).thenReturn("tenant-a");
         EasyBiUserDetails viewer = new EasyBiUserDetails(
                 "user-v", "viewer", "",
                 List.of("viewer"), List.of("tenant-a-role-viewer"),
                 List.of("dataset:view"),
-                true, null, false, "tenant-a");
+                true, null, false);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(viewer, null, viewer.getAuthorities()));
         BiDataset dataset = new BiDataset();
         dataset.setId("ds-1");
-        when(tenantGuard.requireDataset("ds-1")).thenReturn(dataset);
+        when(resourceGuard.requireDataset("ds-1")).thenReturn(dataset);
     }
 
     @Test
@@ -60,22 +58,32 @@ class ResourceAccessServiceDatasetTest {
         acl.setSubjectId("other-user");
         acl.setPermission("edit");
         when(permissionMapper.selectList(any())).thenReturn(List.of(acl));
-        doThrow(new BizException(403, "Forbidden")).when(permissionChecker).requirePermission("dataset:manage");
 
         BizException ex = assertThrows(BizException.class,
                 () -> resourceAccessService.requireDatasetManage("ds-1"));
         assertEquals(403, ex.getCode());
-        verify(permissionChecker).requirePermission(eq("dataset:manage"));
+        verify(permissionChecker, never()).requirePermission("dataset:manage");
     }
 
     @Test
-    void requireDatasetManage_allowedForMatchingRoleEdit() {
+    void requireDatasetEdit_allowedForMatchingRoleEdit() {
         BiResourcePermission acl = new BiResourcePermission();
         acl.setSubjectType("role");
         acl.setSubjectId("tenant-a-role-viewer");
         acl.setPermission("edit");
         when(permissionMapper.selectList(any())).thenReturn(List.of(acl));
 
-        resourceAccessService.requireDatasetManage("ds-1");
+        resourceAccessService.requireDatasetEdit("ds-1");
+    }
+
+    @Test
+    void requireDatasetManage_deniedForEditOnlyAcl() {
+        BiResourcePermission acl = new BiResourcePermission();
+        acl.setSubjectType("role");
+        acl.setSubjectId("tenant-a-role-viewer");
+        acl.setPermission("edit");
+        when(permissionMapper.selectList(any())).thenReturn(List.of(acl));
+
+        assertThrows(BizException.class, () -> resourceAccessService.requireDatasetManage("ds-1"));
     }
 }

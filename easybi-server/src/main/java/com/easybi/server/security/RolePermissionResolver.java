@@ -4,6 +4,8 @@ import com.easybi.server.entity.BiRole;
 import com.easybi.server.mapper.BiRoleMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashSet;
@@ -16,6 +18,7 @@ import java.util.Set;
 @Component
 public class RolePermissionResolver {
 
+    private static final Logger log = LoggerFactory.getLogger(RolePermissionResolver.class);
     private static final TypeReference<List<String>> PERMISSION_LIST = new TypeReference<>() {};
 
     private final BiRoleMapper roleMapper;
@@ -27,8 +30,12 @@ public class RolePermissionResolver {
     }
 
     public List<String> resolveForUser(String userId) {
+        return mergePermissions(roleMapper.findByUserId(userId));
+    }
+
+    public List<String> mergePermissions(List<BiRole> userRoles) {
         Set<String> merged = new LinkedHashSet<>();
-        for (BiRole role : roleMapper.findByUserId(userId)) {
+        for (BiRole role : userRoles) {
             merged.addAll(parsePermissions(role.getPermissions()));
         }
         return List.copyOf(merged);
@@ -42,6 +49,7 @@ public class RolePermissionResolver {
             List<String> list = objectMapper.readValue(permissionsJson, PERMISSION_LIST);
             return list != null ? list : List.of();
         } catch (Exception e) {
+            log.warn("Failed to parse role permissions JSON: {}", permissionsJson, e);
             return List.of();
         }
     }

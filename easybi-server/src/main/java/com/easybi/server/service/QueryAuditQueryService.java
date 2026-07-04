@@ -48,10 +48,7 @@ public class QueryAuditQueryService {
                                                    LocalDateTime to) {
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
-        String tenantId = userContextService.currentTenantId();
-
         LambdaQueryWrapper<BiQueryLog> wrapper = new LambdaQueryWrapper<BiQueryLog>()
-                .eq(BiQueryLog::getTenantId, tenantId)
                 .orderByDesc(BiQueryLog::getCreatedAt);
         if (userId != null && !userId.isBlank()) {
             wrapper.eq(BiQueryLog::getUserId, userId.trim());

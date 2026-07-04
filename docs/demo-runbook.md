@@ -43,7 +43,7 @@ cd easybi-frontend; npm run dev
 | 仪表盘查看 | `/dashboards/:id` | 查看已发布/草稿（按 ACL）；`X-Cache-Hit` 可查缓存 |
 | 公开页 | `/public/dashboard/:publishToken` | 无需登录（`requireAuth=false` 且数据集已 publish_safe） |
 | 审计 | `/admin/audit` | 操作/查询审计（admin 角色 `audit:view`） |
-| 租户 | `/admin/tenants` | 平台管理员 `platform:manage` |
+| 用户/角色 | `/admin/users` · `/admin/roles` | 全局 `user:manage` / `role:manage` |
 
 **新增图表类型**：在 `plugins/charts/` 注册 plugin 后，编辑页类型下拉会自动出现（见 README）。
 

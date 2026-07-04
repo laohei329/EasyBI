@@ -11,6 +11,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -21,6 +22,7 @@ import java.util.Set;
  * 仍使用演示初始密码（{@link SeedCredentials}）的用户仅允许访问改密接口。
  */
 @Component
+@Profile("!dev")
 @ConditionalOnBean(BiUserMapper.class)
 public class PasswordChangeRequiredFilter extends OncePerRequestFilter {
 

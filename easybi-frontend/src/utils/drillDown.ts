@@ -1,5 +1,5 @@
 import type { DatasetField } from '../types/dataset';
-import type { ChartConfig, ChartType } from '../types/chart';
+import type { ChartConfig } from '../types/chart';
 import {
   asInteractionConfig,
   chartConfigFor,

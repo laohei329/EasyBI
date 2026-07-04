@@ -7,17 +7,14 @@ import {
   DatabaseOutlined,
   DownloadOutlined,
   FileSearchOutlined,
-  FolderOutlined,
   TableOutlined,
-  TeamOutlined,
+  UserOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import React, { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { queryKeys } from '../api/queryKeys';
-import { fetchCurrentTenant } from '../api/tenant';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { PERMISSIONS } from '../constants/permissions';
-import { hasPermission, useAuthStore, canManageAnyResource } from '../stores/useAuthStore';
+import { useAuthStore } from '../stores/useAuthStore';
+import { listAppNavigationPaths } from '../utils/navigationPaths';
 
 const { Header, Sider, Content } = Layout;
 
@@ -28,34 +25,30 @@ export default function AppLayout() {
   const user = useAuthStore((s) => s.user);
   const { token } = theme.useToken();
 
-  const { data: currentTenant } = useQuery({
-    queryKey: queryKeys.tenantCurrent(),
-    queryFn: fetchCurrentTenant,
-    staleTime: 300_000,
-  });
-
   const menuItems = useMemo(() => {
-    const items: { key: string; icon: React.ReactNode; label: string }[] = [];
-    if (hasPermission(user, PERMISSIONS.DATASOURCE_VIEW)) {
-      items.push({ key: '/datasources', icon: <DatabaseOutlined />, label: '数据源' });
-    }
-    if (hasPermission(user, PERMISSIONS.DATASET_VIEW)) {
-      items.push({ key: '/datasets', icon: <TableOutlined />, label: '数据集' });
-    }
-    if (hasPermission(user, PERMISSIONS.DASHBOARD_VIEW)) {
-      items.push({ key: '/dashboards', icon: <DashboardOutlined />, label: '仪表盘' });
-      items.push({ key: '/export/tasks', icon: <DownloadOutlined />, label: '导出任务' });
-    }
-    if (hasPermission(user, PERMISSIONS.PLATFORM_MANAGE)) {
-      items.push({ key: '/admin/tenants', icon: <TeamOutlined />, label: '租户管理' });
-    }
-    if (hasPermission(user, PERMISSIONS.AUDIT_VIEW)) {
-      items.push({ key: '/admin/audit', icon: <FileSearchOutlined />, label: '审计日志' });
-    }
-    if (canManageAnyResource(user)) {
-      items.push({ key: '/admin/categories', icon: <FolderOutlined />, label: '资源分类' });
-    }
-    return items;
+    const iconByPath: Record<string, React.ReactNode> = {
+      '/datasources': <DatabaseOutlined />,
+      '/datasets': <TableOutlined />,
+      '/dashboards': <DashboardOutlined />,
+      '/export/tasks': <DownloadOutlined />,
+      '/admin/users': <UserOutlined />,
+      '/admin/roles': <SafetyCertificateOutlined />,
+      '/admin/audit': <FileSearchOutlined />,
+    };
+    const labelByPath: Record<string, string> = {
+      '/datasources': '数据源',
+      '/datasets': '数据集',
+      '/dashboards': '仪表盘',
+      '/export/tasks': '导出任务',
+      '/admin/users': '用户管理',
+      '/admin/roles': '角色管理',
+      '/admin/audit': '审计日志',
+    };
+    return listAppNavigationPaths(user).map((key) => ({
+      key,
+      icon: iconByPath[key],
+      label: labelByPath[key] ?? key,
+    }));
   }, [user]);
 
   return (
@@ -95,9 +88,6 @@ export default function AppLayout() {
         >
           <Typography.Text>
             {user?.displayName ?? user?.username ?? '用户'}
-            {currentTenant?.name ?? user?.tenantId
-              ? ` · ${currentTenant?.name ?? user?.tenantId}`
-              : ''}
             {user?.roles?.length ? ` (${user.roles.join(', ')})` : ''}
           </Typography.Text>
           <Button onClick={() => { logout(); navigate('/login'); }}>退出</Button>

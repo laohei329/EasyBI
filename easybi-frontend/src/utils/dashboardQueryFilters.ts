@@ -5,6 +5,7 @@ import type { FilterConfig } from '../types/dashboard';
 import type { DrillStackEntry } from '../types/interaction';
 import { mergeDrillConfigOverrides } from './chartInteraction';
 import { linkageToChartFilters } from './linkageRules';
+import { iterateFilterWidgets } from './dashboardLayoutUtils';
 import { hiddenWidgetIdsByTab } from './tabVisibility';
 import { isDateRangeFilter, isRangeFilter } from './filterRangeUtils';
 
@@ -74,16 +75,15 @@ export function globalFiltersToRuntime(
   values: GlobalFilterInput[],
 ): RuntimeFilter[] {
   const out: RuntimeFilter[] = [];
-  for (const w of layout.widgets) {
-    if (w.type !== 'filter') continue;
+  iterateFilterWidgets(layout, (w) => {
     const cfg = (w.config ?? {}) as FilterConfig;
     const v = values.find((g) => g.widgetId === w.id);
-    if (!v) continue;
+    if (!v) return;
     const targets = cfg.targetChartIds;
-    if (targets && targets.length > 0) continue;
+    if (targets && targets.length > 0) return;
     const rf = toRuntimeFilter(v.fieldName, cfg, v.value, v.valueTo, v.values);
     if (rf) out.push(rf);
-  }
+  });
   return out;
 }
 
@@ -93,20 +93,19 @@ export function targetedFiltersToChartMap(
   values: GlobalFilterInput[],
 ): Record<string, RuntimeFilter[]> {
   const map: Record<string, RuntimeFilter[]> = {};
-  for (const w of layout.widgets) {
-    if (w.type !== 'filter') continue;
+  iterateFilterWidgets(layout, (w) => {
     const cfg = (w.config ?? {}) as FilterConfig;
     const v = values.find((g) => g.widgetId === w.id);
-    if (!v) continue;
+    if (!v) return;
     const targets = cfg.targetChartIds;
-    if (!targets?.length) continue;
+    if (!targets?.length) return;
     const rf = toRuntimeFilter(v.fieldName, cfg, v.value, v.valueTo, v.values);
-    if (!rf) continue;
+    if (!rf) return;
     for (const chartId of targets) {
       if (!map[chartId]) map[chartId] = [];
       map[chartId].push(rf);
     }
-  }
+  });
   return map;
 }
 

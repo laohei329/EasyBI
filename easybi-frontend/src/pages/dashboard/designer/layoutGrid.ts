@@ -1,20 +1,28 @@
 import type { Layout } from 'react-grid-layout/legacy';
-import type { DashboardLayout, DashboardWidget } from '../../../types/dashboard';
+import type { ChartItem, DashboardLayout, DashboardWidget } from '../../../types/dashboard';
+import { GRID_RESIZE_MIN } from '../../../utils/dashboardLayoutUtils';
+import { withKpiWidgetBounds } from '../../../utils/kpiWidgetLayout';
 
 export function widgetsToLayouts(
   widgets: DashboardWidget[],
+  charts: ChartItem[] = [],
   hiddenIds: Set<string> = new Set(),
 ): Layout {
-  return widgets.map((w) => ({
-    i: w.id,
-    x: w.x,
-    y: w.y,
-    w: w.w,
-    h: w.h,
-    minW: w.minW ?? 2,
-    minH: w.minH ?? 2,
-    static: hiddenIds.has(w.id),
-  }));
+  const chartByRef = new Map(charts.map((c) => [c.id, c]));
+  return widgets.map((w) => {
+    const chart = w.type === 'chart' && w.refId ? chartByRef.get(w.refId) : undefined;
+    const sized = chart ? withKpiWidgetBounds(w, chart) : w;
+    return {
+      i: w.id,
+      x: sized.x,
+      y: sized.y,
+      w: sized.w,
+      h: sized.h,
+      minW: GRID_RESIZE_MIN,
+      minH: GRID_RESIZE_MIN,
+      static: hiddenIds.has(w.id),
+    };
+  });
 }
 
 /** 以完整 widgets 为基准更新坐标；layouts 中未出现的组件（如 Tab 内隐藏项）原样保留。 */

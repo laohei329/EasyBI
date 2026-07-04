@@ -50,8 +50,6 @@ class DataSourceServiceTest {
     @Mock
     ResourceAccessService resourceAccessService;
     @Mock
-    CategoryService categoryService;
-    @Mock
     QueryConcurrencyLimiter queryConcurrencyLimiter;
 
     private DataSourceService service;
@@ -75,13 +73,11 @@ class DataSourceServiceTest {
                 metadataCache,
                 userContextService,
                 resourceAccessService,
-                categoryService,
                 queryConcurrencyLimiter);
     }
 
     @Test
-    void create_persistsTenantScopedEntity() {
-        when(userContextService.currentTenantId()).thenReturn("tenant-a");
+    void create_persistsDataSourceEntity() {
         when(configHelper.toStoredJson(any(), any())).thenReturn("{\"host\":\"127.0.0.1\"}");
         when(configHelper.toConnectionConfig(eq("mysql"), any(), eq(10), eq(30_000)))
                 .thenReturn(new ConnectionConfig(
@@ -92,15 +88,13 @@ class DataSourceServiceTest {
                 "mysql",
                 new DataSourceConfigDto("127.0.0.1", 3306, "demo", "root", "secret", "demo", null, null, null),
                 10,
-                30_000,
-                null);
+                30_000);
 
         service.create(request);
 
         ArgumentCaptor<BiDataSource> captor = ArgumentCaptor.forClass(BiDataSource.class);
         verify(mapper).insert(captor.capture());
         BiDataSource saved = captor.getValue();
-        assertEquals("tenant-a", saved.getTenantId());
         assertEquals("mysql", saved.getSourceType());
         assertNotNull(saved.getId());
     }
@@ -109,7 +103,6 @@ class DataSourceServiceTest {
     void delete_softDeletesActiveSource() {
         BiDataSource entity = new BiDataSource();
         entity.setId("ds-1");
-        entity.setTenantId("default");
         entity.setStatus("active");
         when(mapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(entity);
 

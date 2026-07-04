@@ -1,4 +1,4 @@
-import { Button, Input, Select, Typography } from 'antd';
+import { Button, Input, List, Typography } from 'antd';
 import { useDashboardStore } from '../../../stores/useDashboardStore';
 import type { TabConfig } from '../../../types/dashboard';
 
@@ -8,33 +8,32 @@ interface Props {
 }
 
 export default function DesignerTabPanel({ widgetId, config }: Props) {
-  const layoutConfig = useDashboardStore((s) => s.layoutConfig);
+  const charts = useDashboardStore((s) => s.charts);
   const updateWidgetConfig = useDashboardStore((s) => s.updateWidgetConfig);
   const removeWidget = useDashboardStore((s) => s.removeWidget);
   const setTabActiveKey = useDashboardStore((s) => s.setTabActiveKey);
   const tabActiveKeys = useDashboardStore((s) => s.tabActiveKeys);
 
-  const charts = useDashboardStore((s) => s.charts);
-
-  const widgetOpts = layoutConfig.widgets
-    .filter((w) => w.type === 'chart' && w.refId)
-    .map((w) => {
-      const chart = charts.find((c) => c.id === w.refId);
-      return { value: w.id, label: chart?.title ?? w.id };
-    });
-
   const patchTabs = (tabs: TabConfig['tabs']) => {
     updateWidgetConfig(widgetId, { tabs });
+  };
+
+  const resolveChildLabel = (child: { id: string; type: string; refId?: string }) => {
+    if (child.type === 'chart' && child.refId) {
+      const chart = charts.find((c) => c.id === child.refId);
+      return chart?.title ?? child.refId;
+    }
+    return `${child.type} · ${child.id.slice(0, 8)}`;
   };
 
   return (
     <div style={{ padding: 12 }}>
       <Typography.Title level={5}>Tab 容器</Typography.Title>
       <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-        为每个页签指定要显示的图表组件（widget id）
+        每个页签拥有独立子画布。在 Tab 内拖放组件进行布局；下方列表为当前页签内组件（只读摘要）。
       </Typography.Paragraph>
       {config.tabs.map((tab, idx) => (
-        <div key={tab.key} style={{ marginBottom: 12, padding: 8, background: '#fafafa' }}>
+        <div key={tab.key} style={{ marginBottom: 12, padding: 8, background: '#fafafa', borderRadius: 6 }}>
           <Input
             size="small"
             value={tab.label}
@@ -46,18 +45,20 @@ export default function DesignerTabPanel({ widgetId, config }: Props) {
             }}
             style={{ marginBottom: 6 }}
           />
-          <Select
-            mode="multiple"
+          <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginBottom: 4 }}>
+            子组件（{(tab.widgets ?? []).length}）
+          </Typography.Text>
+          <List
             size="small"
-            style={{ width: '100%' }}
-            placeholder="选择图表组件"
-            value={tab.widgetIds}
-            options={widgetOpts}
-            onChange={(ids) => {
-              const tabs = [...config.tabs];
-              tabs[idx] = { ...tab, widgetIds: ids };
-              patchTabs(tabs);
-            }}
+            bordered
+            dataSource={tab.widgets ?? []}
+            locale={{ emptyText: '暂无组件，请切换到该页签后在画布内拖入' }}
+            renderItem={(child) => (
+              <List.Item style={{ padding: '4px 8px', fontSize: 12 }}>
+                {resolveChildLabel(child)}
+              </List.Item>
+            )}
+            style={{ marginBottom: 6, maxHeight: 120, overflow: 'auto' }}
           />
           <Button
             type="link"
@@ -65,7 +66,7 @@ export default function DesignerTabPanel({ widgetId, config }: Props) {
             onClick={() => setTabActiveKey(widgetId, tab.key)}
             disabled={tabActiveKeys[widgetId] === tab.key}
           >
-            预览此页签
+            切换到该页签编辑
           </Button>
         </div>
       ))}

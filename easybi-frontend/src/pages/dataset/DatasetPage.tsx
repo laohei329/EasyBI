@@ -7,7 +7,6 @@ import { axiosErrorMessage } from '../../api/request';
 import type { DatasetRequest } from '../../types/dataset';
 import { PERMISSIONS } from '../../constants/permissions';
 import { useCanManage } from '../../stores/useAuthStore';
-import { useCategoryNameMap } from '../../hooks/useCategoryNameMap';
 import DatasetFormModal from './DatasetFormModal';
 import DatasetListTable from './DatasetListTable';
 import { useDatasetPageActions } from './useDatasetPageActions';
@@ -15,7 +14,6 @@ import { useDatasetPageActions } from './useDatasetPageActions';
 export default function DatasetPage() {
   const canManage = useCanManage(PERMISSIONS.DATASET_MANAGE);
   const [form] = Form.useForm<DatasetRequest>();
-  const categoryNames = useCategoryNameMap('dataset');
 
   const {
     listQuery,
@@ -60,9 +58,7 @@ export default function DatasetPage() {
       <DatasetListTable
         list={listQuery.data ?? []}
         loading={listQuery.isLoading}
-        categoryNames={categoryNames}
         sourceNameMap={sourceNameMap}
-        canManage={canManage}
         previewingId={previewingId}
         deletingId={deletingId}
         previewCols={previewCols}
@@ -74,7 +70,7 @@ export default function DatasetPage() {
       />
 
       <DatasetFormModal
-        open={modalOpen}
+        open={modalOpen && (editing ? !!editing.canManage : canManage)}
         editing={editing}
         sources={sources}
         form={form}
@@ -85,11 +81,12 @@ export default function DatasetPage() {
 
       {aclTarget && (
         <ResourceAclDrawer
-          open={aclOpen}
+          open={aclOpen && (aclTarget.canResourceManage ?? false)}
           onClose={closeAcl}
           resourceType="dataset"
           resourceId={aclTarget.id}
           resourceLabel={aclTarget.name}
+          resourceCanResourceManage={aclTarget.canResourceManage ?? false}
         />
       )}
     </Card>

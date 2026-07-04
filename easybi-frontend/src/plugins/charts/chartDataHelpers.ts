@@ -25,7 +25,9 @@ export function resolveSeriesKey(data: ChartQueryResult, config: CartesianChartC
   return resolveColumnKey(data.columns, binding);
 }
 
-export function hasSeriesDimension(config: CartesianChartConfig): boolean {
+export function hasSeriesDimension(
+  config: Pick<CartesianChartConfig, 'series'>,
+): boolean {
   return !!(config.series?.[0]?.field_name?.trim());
 }
 
@@ -182,12 +184,16 @@ export function buildCartesianSeries(
   };
 }
 
-export function activeMeasures(config: CartesianChartConfig): ChartConfig['measures'] {
+export function activeMeasures(
+  config: Pick<CartesianChartConfig, 'measures'>,
+): ChartConfig['measures'] {
   return (config.measures ?? []).filter((m) => (m.field_name ?? '').trim() !== '');
 }
 
 /** 系列维度或多度量时需展示图例 */
-export function shouldShowCartesianLegend(config: CartesianChartConfig): boolean {
+export function shouldShowCartesianLegend(
+  config: Pick<CartesianChartConfig, 'series' | 'measures'>,
+): boolean {
   return hasSeriesDimension(config) || activeMeasures(config).length > 1;
 }
 

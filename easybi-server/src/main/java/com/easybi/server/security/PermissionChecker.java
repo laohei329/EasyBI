@@ -4,17 +4,11 @@ import com.easybi.common.exception.BizException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
-import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 
 @Component
 public class PermissionChecker {
-
-    private static final String LIVE_PERMISSIONS_ATTR =
-            LiveSessionAuthorityService.class.getName() + ".livePermissions";
 
     private final LiveSessionAuthorityService liveSessionAuthorityService;
 
@@ -56,20 +50,12 @@ public class PermissionChecker {
 
     /** 单次 HTTP 请求内缓存，避免重复查库；权限以 DB 为准而非 JWT/登录快照。 */
     private List<String> livePermissions(String userId) {
-        ServletRequestAttributes attributes =
-                (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-        if (attributes != null) {
-            HttpServletRequest request = attributes.getRequest();
-            Object cached = request.getAttribute(LIVE_PERMISSIONS_ATTR);
-            if (cached instanceof List<?> list) {
-                @SuppressWarnings("unchecked")
-                List<String> permissions = (List<String>) list;
-                return permissions;
-            }
-            List<String> live = liveSessionAuthorityService.resolveLivePermissions(userId);
-            request.setAttribute(LIVE_PERMISSIONS_ATTR, live);
-            return live;
+        List<String> cached = RequestAuthorityCache.getCachedPermissions();
+        if (cached != null) {
+            return cached;
         }
-        return liveSessionAuthorityService.resolveLivePermissions(userId);
+        List<String> live = liveSessionAuthorityService.resolveLivePermissions(userId);
+        RequestAuthorityCache.cachePermissions(live);
+        return live;
     }
 }

@@ -7,6 +7,9 @@ export const designerLayoutSelector = (s: DashboardDesignerState) => ({
   layoutConfig: s.layoutConfig,
   charts: s.charts,
   selectedWidgetId: s.selectedWidgetId,
+  selectedWidgetIds: s.selectedWidgetIds,
+  layoutMode: s.layoutMode,
+  snapEnabled: s.snapEnabled,
   dirty: s.dirty,
   version: s.version,
 });
@@ -33,6 +36,7 @@ export const designerWidgetActionsSelector = (s: DashboardDesignerState) => ({
   applyGridLayouts: s.applyGridLayouts,
   commitGridLayouts: s.commitGridLayouts,
   selectWidget: s.selectWidget,
+  selectWidgetWithModifier: s.selectWidgetWithModifier,
   openWidgetConfig: s.openWidgetConfig,
   closeWidgetConfig: s.closeWidgetConfig,
   addChart: s.addChart,
@@ -42,6 +46,8 @@ export const designerWidgetActionsSelector = (s: DashboardDesignerState) => ({
   addDividerWidget: s.addDividerWidget,
   addWebWidget: s.addWebWidget,
   addTabWidget: s.addTabWidget,
+  updateTabPaneLayout: s.updateTabPaneLayout,
+  commitTabPaneLayout: s.commitTabPaneLayout,
   setTabActiveKey: s.setTabActiveKey,
 });
 

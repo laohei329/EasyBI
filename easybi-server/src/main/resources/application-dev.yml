@@ -35,7 +35,7 @@ easybi:
       - http://172.*.*.*:*
   dev:
     seed:
-      # true：每次 dev 启动将 admin/viewer 密码重置为 admin123/viewer123
+      # true：每次 dev 启动将 admin/viewer 密码重置为 admin123/viewer123（仅忘记密码时临时开启）
       reset-password: false
   auth:
     cookie-secure: false

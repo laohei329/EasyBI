@@ -50,43 +50,19 @@ class ExportServiceTest {
     }
 
     @Test
-    void getTask_rejectsCrossTenantTask() {
-        when(userContextService.currentUserId()).thenReturn("user-1");
-        when(userContextService.currentTenantId()).thenReturn("default");
-        BiExportTask task = ownedTask("user-1", "other-tenant");
-        when(exportTaskMapper.selectById("task-1")).thenReturn(task);
-
-        BizException ex = assertThrows(BizException.class, () -> exportService.getTask("task-1"));
-        assertEquals(403, ex.getCode());
-    }
-
-    @Test
     void getTask_rejectsCrossUserTask() {
         when(userContextService.currentUserId()).thenReturn("user-1");
-        BiExportTask task = ownedTask("user-2", "default");
+        BiExportTask task = ownedTask("user-2");
         when(exportTaskMapper.selectById("task-1")).thenReturn(task);
 
         BizException ex = assertThrows(BizException.class, () -> exportService.getTask("task-1"));
-        assertEquals(403, ex.getCode());
-    }
-
-    @Test
-    void downloadTaskFile_rejectsCrossTenantTask() {
-        when(userContextService.currentUserId()).thenReturn("user-1");
-        when(userContextService.currentTenantId()).thenReturn("default");
-        BiExportTask task = ownedTask("user-1", "other-tenant");
-        task.setStatus(ExportTaskStatus.COMPLETED);
-        when(exportTaskMapper.selectById("task-1")).thenReturn(task);
-
-        BizException ex = assertThrows(BizException.class, () -> exportService.downloadTaskFile("task-1"));
         assertEquals(403, ex.getCode());
     }
 
     @Test
     void downloadTaskFile_rejectsPathOutsideStorageRoot() {
         when(userContextService.currentUserId()).thenReturn("user-1");
-        when(userContextService.currentTenantId()).thenReturn("default");
-        BiExportTask task = ownedTask("user-1", "default");
+        BiExportTask task = ownedTask("user-1");
         task.setStatus(ExportTaskStatus.COMPLETED);
         task.setFilePath("C:\\Windows\\System32\\drivers\\etc\\hosts");
         when(exportTaskMapper.selectById("task-1")).thenReturn(task);
@@ -97,7 +73,7 @@ class ExportServiceTest {
 
     @Test
     void purgeExpiredTasks_skipsDeleteOutsideStorageRoot() {
-        BiExportTask task = ownedTask("user-1", "default");
+        BiExportTask task = ownedTask("user-1");
         task.setFilePath("C:\\Windows\\System32\\drivers\\etc\\hosts");
         task.setExpiresAt(java.time.LocalDateTime.now().minusDays(1));
         when(exportTaskMapper.selectList(any())).thenReturn(java.util.List.of(task));
@@ -108,11 +84,10 @@ class ExportServiceTest {
         verify(exportTaskMapper).deleteById("task-1");
     }
 
-    private static BiExportTask ownedTask(String userId, String tenantId) {
+    private static BiExportTask ownedTask(String userId) {
         BiExportTask task = new BiExportTask();
         task.setId("task-1");
         task.setUserId(userId);
-        task.setTenantId(tenantId);
         task.setStatus(ExportTaskStatus.COMPLETED);
         return task;
     }

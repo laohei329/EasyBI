@@ -17,6 +17,11 @@ export async function fetchDataSources(): Promise<DataSource[]> {
   return unwrap(res);
 }
 
+export async function fetchDataSource(id: string): Promise<DataSource> {
+  const res = await request.get<ApiResponse<DataSource>>(`/datasources/${id}`);
+  return unwrap(res);
+}
+
 export async function createDataSource(body: DataSourceRequest): Promise<DataSource> {
   const res = await request.post<ApiResponse<DataSource>>('/datasources', body);
   return unwrap(res);

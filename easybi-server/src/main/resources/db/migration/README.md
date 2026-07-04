@@ -17,12 +17,12 @@
 
 | 版本 | 内容 |
 |------|------|
-| **V1** | 基线 schema + 默认租户/角色 + 演示数据（`demo_orders`、种子仪表盘「销售概览」**默认未发布**；含幂等取消公开 UPDATE） |
+| **V1** | 基线 schema + 默认角色（admin 含 `user:manage` / `role:manage`）+ 演示数据（`demo_orders` 含 KPI 同环比锚定数据、种子仪表盘「销售概览」**默认未发布**；含幂等取消公开 UPDATE）；`bi_resource_permission` 含 `(resource_type, resource_id, subject_type, subject_id)` 唯一索引 |
 
 `bi_query_log` 在 V1 中已包含 `row_limit`、`truncated`（原 V5 已并入 DDL）。演示图表类型为 `table`（无 `group_table` 迁移步骤）。
 
-> **v1.12 合并说明**：原 V1～V5 已合并为单一 **V1**。新库只需跑一次 V1。  
-> 曾跑过旧 V1～V5 的本地库请 `.\scripts\reset-local-db.ps1` 后重新 `.\scripts\init-db.ps1`（会清空 `flyway_schema_history`）。
+> **v1.12 合并说明**：原 V1～V5 已合并为单一 **V1**；用户/角色管理权限已写入 V1 admin 种子（无独立 V2）。新库只需跑一次 V1。  
+> 曾跑过旧 V1～V5、或已执行过独立 V2 KPI 种子的本地库请 `.\scripts\reset-local-db.ps1` 后重新 `.\scripts\init-db.ps1`（会清空 `flyway_schema_history`）。
 
 ### 演示账号（仅 dev）
 

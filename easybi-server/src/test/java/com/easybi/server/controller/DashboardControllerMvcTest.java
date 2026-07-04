@@ -2,6 +2,7 @@ package com.easybi.server.controller;
 
 import com.easybi.common.constants.Permissions;
 import com.easybi.common.exception.BizException;
+import com.easybi.server.config.AopMvcTestConfig;
 import com.easybi.server.config.GlobalExceptionHandler;
 import com.easybi.server.dto.DashboardCreateRequest;
 import com.easybi.server.dto.DashboardDetailResponse;
@@ -42,7 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = DashboardController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(GlobalExceptionHandler.class)
+@Import({GlobalExceptionHandler.class, AopMvcTestConfig.class})
 class DashboardControllerMvcTest {
 
     @Autowired
@@ -70,7 +71,7 @@ class DashboardControllerMvcTest {
                 "user-1", "viewer", "",
                 List.of("viewer"), List.of("role-viewer"),
                 List.of(Permissions.DASHBOARD_VIEW),
-                true, null, true, "default");
+                true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
     }
@@ -78,7 +79,7 @@ class DashboardControllerMvcTest {
     @Test
     void list_withViewPermission_returnsSummaries() throws Exception {
         when(crudService.list()).thenReturn(List.of(
-                new DashboardSummary("dash-1", "Sales", null, null, 1, false, false)));
+                new DashboardSummary("dash-1", "Sales", null, 1, false, false, false, false)));
 
         mockMvc.perform(get("/api/v1/dashboards"))
                 .andExpect(status().isOk())
@@ -99,7 +100,7 @@ class DashboardControllerMvcTest {
     @Test
     void get_requiresDashboardView() throws Exception {
         when(crudService.get("dash-1")).thenReturn(new DashboardDetailResponse(
-                "dash-1", "Sales", null, null, 1, false, false, null, null, null, List.of()));
+                "dash-1", "Sales", null, 1, false, false, null, null, null, List.of(), false, false));
 
         mockMvc.perform(get("/api/v1/dashboards/dash-1"))
                 .andExpect(status().isOk())
@@ -111,7 +112,7 @@ class DashboardControllerMvcTest {
         doThrow(new BizException(403, "Forbidden"))
                 .when(permissionChecker).requirePermission(Permissions.DASHBOARD_MANAGE);
 
-        DashboardCreateRequest body = new DashboardCreateRequest("New", null, null);
+        DashboardCreateRequest body = new DashboardCreateRequest("New", null);
         mockMvc.perform(post("/api/v1/dashboards")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
@@ -119,15 +120,7 @@ class DashboardControllerMvcTest {
     }
 
     @Test
-    void save_withManagePermission_delegatesToService() throws Exception {
-        EasyBiUserDetails admin = new EasyBiUserDetails(
-                "admin", "admin", "",
-                List.of("admin"), List.of("role-admin"),
-                List.of(Permissions.DASHBOARD_MANAGE),
-                true, null, true, "default");
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(admin, null, admin.getAuthorities()));
-
+    void save_withViewPermission_delegatesToService() throws Exception {
         when(crudService.save(eq("dash-1"), any())).thenReturn(new VersionResponse("dash-1", 2));
 
         mockMvc.perform(put("/api/v1/dashboards/dash-1")
@@ -138,14 +131,57 @@ class DashboardControllerMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.version").value(2));
 
-        verify(permissionChecker).requirePermission(Permissions.DASHBOARD_MANAGE);
+        verify(permissionChecker).requirePermission(Permissions.DASHBOARD_VIEW);
     }
 
     @Test
-    void listTrash_doesNotRequireDashboardView() throws Exception {
+    void listTrash_withViewPermission_delegatesToService() throws Exception {
         when(trashService.listTrash()).thenReturn(List.of());
 
         mockMvc.perform(get("/api/v1/dashboards/trash"))
                 .andExpect(status().isOk());
+
+        verify(permissionChecker).requirePermission(Permissions.DASHBOARD_VIEW);
+        verify(trashService).listTrash();
+    }
+
+    @Test
+    void listTrash_forbiddenWithoutView() throws Exception {
+        doThrow(new BizException(403, "Forbidden"))
+                .when(permissionChecker).requirePermission(Permissions.DASHBOARD_VIEW);
+
+        mockMvc.perform(get("/api/v1/dashboards/trash"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void publishReadiness_withViewPermission_delegatesToService() throws Exception {
+        when(publishService.getPublishReadiness("dash-1", false))
+                .thenReturn(new com.easybi.server.dto.PublishReadinessResponse(List.of()));
+
+        mockMvc.perform(get("/api/v1/dashboards/dash-1/publish-readiness")
+                        .param("requireAuth", "false"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.issues").isArray());
+
+        verify(permissionChecker).requirePermission(Permissions.DASHBOARD_VIEW);
+        verify(publishService).getPublishReadiness("dash-1", false);
+    }
+
+    @Test
+    void checkPublishReadiness_withViewPermission_delegatesToService() throws Exception {
+        when(publishService.checkPublishReadiness(eq("dash-1"), any()))
+                .thenReturn(new com.easybi.server.dto.PublishReadinessResponse(List.of("issue")));
+
+        mockMvc.perform(post("/api/v1/dashboards/dash-1/publish-readiness")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"requireAuth":false,"charts":[{"id":"c1","widgetId":"w1","datasetId":"ds1","chartType":"bar","title":"T","config":{"chartType":"bar"}}]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.issues[0]").value("issue"));
+
+        verify(permissionChecker).requirePermission(Permissions.DASHBOARD_VIEW);
+        verify(publishService).checkPublishReadiness(eq("dash-1"), any());
     }
 }

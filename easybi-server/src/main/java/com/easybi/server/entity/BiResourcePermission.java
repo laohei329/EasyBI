@@ -10,7 +10,6 @@ public class BiResourcePermission {
 
     @TableId
     private String id;
-    private String tenantId;
     private String resourceType;
     private String resourceId;
     private String subjectType;
@@ -26,13 +25,6 @@ public class BiResourcePermission {
         this.id = id;
     }
 
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
-    }
 
     public String getResourceType() {
         return resourceType;

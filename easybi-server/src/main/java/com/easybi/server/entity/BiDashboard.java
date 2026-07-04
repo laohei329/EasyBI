@@ -10,7 +10,6 @@ public class BiDashboard {
 
     @TableId
     private String id;
-    private String tenantId;
     private String name;
     private String description;
     private String layoutConfig;
@@ -21,7 +20,6 @@ public class BiDashboard {
     private LocalDateTime publishTokenExpiresAt;
     private String publishConfig;
     private String publishUrl;
-    private String categoryId;
     private String permissionType;
     private Integer version;
     private String createdBy;
@@ -37,13 +35,6 @@ public class BiDashboard {
         this.id = id;
     }
 
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
-    }
 
     public String getName() {
         return name;
@@ -123,14 +114,6 @@ public class BiDashboard {
 
     public void setPublishUrl(String publishUrl) {
         this.publishUrl = publishUrl;
-    }
-
-    public String getCategoryId() {
-        return categoryId;
-    }
-
-    public void setCategoryId(String categoryId) {
-        this.categoryId = categoryId;
     }
 
     public String getPermissionType() {

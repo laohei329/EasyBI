@@ -4,9 +4,10 @@ public record DashboardSummary(
         String id,
         String name,
         String description,
-        String categoryId,
         int version,
         boolean published,
-        boolean publishRequireAuth
+        boolean publishRequireAuth,
+        boolean canEdit,
+        boolean canResourceManage
 ) {
 }

@@ -77,6 +77,7 @@ export function cellStyleByRules(
 
   if (!normalized.length) return undefined;
   for (const rule of normalized) {
+    if (!rule.field) continue;
     const ruleColumn = columnContext
       ? resolveTableColumnKey(rule.field, columnContext.displayColumns, columnContext) ?? rule.field
       : rule.field;

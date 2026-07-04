@@ -2,7 +2,7 @@ package com.easybi.server.controller;
 
 import com.easybi.common.exception.BizException;
 import com.easybi.server.config.GlobalExceptionHandler;
-import com.easybi.server.dto.DashboardDetailResponse;
+import com.easybi.server.dto.PublicDashboardDetailResponse;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.security.ClientIpResolver;
 import com.easybi.server.security.JwtAuthenticationFilter;
@@ -56,7 +56,6 @@ class PublicDashboardControllerMvcTest {
     private static BiDashboard publishedDashboard() {
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
-        dashboard.setTenantId("default");
         dashboard.setIsPublished(1);
         dashboard.setPublishConfig("{\"requireAuth\":false}");
         return dashboard;
@@ -67,15 +66,13 @@ class PublicDashboardControllerMvcTest {
         BiDashboard dashboard = publishedDashboard();
         when(clientIpResolver.resolve(any())).thenReturn("127.0.0.1");
         when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
-        when(crudService.getByPublishToken(VALID_PUBLISH_TOKEN)).thenReturn(new DashboardDetailResponse(
+        when(crudService.getByPublishToken(VALID_PUBLISH_TOKEN)).thenReturn(new PublicDashboardDetailResponse(
                 "dash-1",
                 "Demo",
-                null,
                 null,
                 1,
                 true,
                 false,
-                VALID_PUBLISH_TOKEN,
                 JsonNodeFactory.instance.objectNode(),
                 JsonNodeFactory.instance.objectNode(),
                 List.of()));
@@ -86,7 +83,7 @@ class PublicDashboardControllerMvcTest {
                 .andExpect(jsonPath("$.data.name").value("Demo"));
 
         verify(requestRateLimiter).checkPublicMetadataAllowed("127.0.0.1:" + VALID_PUBLISH_TOKEN);
-        verify(publishedDashboardQueryService).requirePublishedQueryAuth(dashboard);
+        verify(publishedDashboardQueryService).requirePublishedMetadataAccess(dashboard);
     }
 
     @Test
@@ -107,11 +104,24 @@ class PublicDashboardControllerMvcTest {
         when(clientIpResolver.resolve(any())).thenReturn("127.0.0.1");
         when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
         doThrow(new BizException(401, "Authentication required for this published dashboard"))
-                .when(publishedDashboardQueryService).requirePublishedQueryAuth(dashboard);
+                .when(publishedDashboardQueryService).requirePublishedMetadataAccess(dashboard);
 
         mockMvc.perform(get("/api/v1/public/dashboards/" + VALID_PUBLISH_TOKEN))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("Authentication required for this published dashboard"));
+    }
+
+    @Test
+    void get_returns403WhenAclDeniesAnonymous() throws Exception {
+        BiDashboard dashboard = publishedDashboard();
+        when(clientIpResolver.resolve(any())).thenReturn("127.0.0.1");
+        when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
+        doThrow(new BizException(403, "This dashboard requires authentication"))
+                .when(publishedDashboardQueryService).requirePublishedMetadataAccess(dashboard);
+
+        mockMvc.perform(get("/api/v1/public/dashboards/" + VALID_PUBLISH_TOKEN))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("This dashboard requires authentication"));
     }
 
     @Test

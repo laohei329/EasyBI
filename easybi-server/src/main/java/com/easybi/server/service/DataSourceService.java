@@ -14,7 +14,6 @@ import com.easybi.server.mapper.BiDataSourceMapper;
 import com.easybi.server.config.TransactionPoolRefresh;
 import com.easybi.server.audit.Audited;
 import com.easybi.server.security.EasyBiUserDetails;
-import com.easybi.server.constants.CategoryTypes;
 import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.UserContextService;
 import com.easybi.server.service.query.QueryConcurrencyLimiter;
@@ -42,7 +41,6 @@ public class DataSourceService {
     private final MetadataCacheService metadataCache;
     private final UserContextService userContextService;
     private final ResourceAccessService resourceAccessService;
-    private final CategoryService categoryService;
     private final QueryConcurrencyLimiter queryConcurrencyLimiter;
 
     public DataSourceService(BiDataSourceMapper mapper,
@@ -53,7 +51,6 @@ public class DataSourceService {
                              MetadataCacheService metadataCache,
                              UserContextService userContextService,
                              ResourceAccessService resourceAccessService,
-                             CategoryService categoryService,
                              QueryConcurrencyLimiter queryConcurrencyLimiter) {
         this.mapper = mapper;
         this.adapterFactory = adapterFactory;
@@ -63,7 +60,6 @@ public class DataSourceService {
         this.metadataCache = metadataCache;
         this.userContextService = userContextService;
         this.resourceAccessService = resourceAccessService;
-        this.categoryService = categoryService;
         this.queryConcurrencyLimiter = queryConcurrencyLimiter;
     }
 
@@ -86,14 +82,11 @@ public class DataSourceService {
     public DataSourceResponse create(DataSourceRequest request) {
         BiDataSource entity = new BiDataSource();
         entity.setId(UUID.randomUUID().toString());
-        entity.setTenantId(userContextService.currentTenantId());
         entity.setName(request.name());
         entity.setSourceType(request.sourceType());
         entity.setConfig(configHelper.toStoredJson(request.sourceType(), request.config()));
         entity.setPoolConfig(buildPoolConfig(request.maxPoolSize(), request.queryTimeoutMs()));
         entity.setStatus("active");
-        categoryService.requireCategoryForType(request.categoryId(), CategoryTypes.DATASOURCE);
-        entity.setCategoryId(blankToNull(request.categoryId()));
         entity.setCreatedBy(currentUserId());
         entity.setCreatedAt(LocalDateTime.now());
         entity.setUpdatedAt(LocalDateTime.now());
@@ -112,13 +105,11 @@ public class DataSourceService {
     @Audited(action = "datasource.update", resourceType = "datasource", resourceId = "#id")
     public DataSourceResponse update(String id, DataSourceRequest request) {
         BiDataSource entity = requireActive(id);
-        resourceAccessService.requireDataSourceManage(id);
+        resourceAccessService.requireDataSourceEdit(id);
         entity.setName(request.name());
         entity.setSourceType(request.sourceType());
         entity.setConfig(configHelper.mergeStoredJson(request.sourceType(), entity.getConfig(), request.config()));
         entity.setPoolConfig(buildPoolConfig(request.maxPoolSize(), request.queryTimeoutMs()));
-        categoryService.requireCategoryForType(request.categoryId(), CategoryTypes.DATASOURCE);
-        entity.setCategoryId(blankToNull(request.categoryId()));
         entity.setUpdatedAt(LocalDateTime.now());
         mapper.updateById(entity);
         metadataCache.evictDataSource(id);
@@ -197,8 +188,7 @@ public class DataSourceService {
 
     private LambdaQueryWrapper<BiDataSource> activeWrapper() {
         return new LambdaQueryWrapper<BiDataSource>()
-                .isNull(BiDataSource::getDeletedAt)
-                .eq(BiDataSource::getTenantId, userContextService.currentTenantId());
+                .isNull(BiDataSource::getDeletedAt);
     }
 
     private ConnectionConfig connectionConfig(BiDataSource entity) {
@@ -217,9 +207,10 @@ public class DataSourceService {
                 configHelper.toPublicDto(entity.getSourceType(), entity.getConfig()),
                 pool.maxPoolSize(),
                 pool.queryTimeoutMs(),
-                entity.getCategoryId(),
                 entity.getCreatedAt(),
-                entity.getUpdatedAt());
+                entity.getUpdatedAt(),
+                resourceAccessService.canDataSourceEdit(entity.getId()),
+                resourceAccessService.canDataSourceManage(entity.getId()));
     }
 
     private String buildPoolConfig(Integer maxPoolSize, Integer queryTimeoutMs) {
@@ -246,10 +237,6 @@ public class DataSourceService {
             return details.getUserId();
         }
         return null;
-    }
-
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
     }
 
     private record PoolSettings(int maxPoolSize, int queryTimeoutMs) {

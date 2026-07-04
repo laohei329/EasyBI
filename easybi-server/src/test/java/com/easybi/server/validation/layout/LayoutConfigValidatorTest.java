@@ -68,6 +68,30 @@ class LayoutConfigValidatorTest {
     }
 
     @Test
+    void acceptsTabWithNestedWidgetsWithoutWidgetIds() throws Exception {
+        var layout = mapper.readTree("""
+                {"widgets":[
+                  {"id":"tab1","type":"tab","x":0,"y":0,"w":12,"h":8,
+                   "config":{"tabs":[{"key":"t1","label":"Tab1","widgets":[
+                     {"id":"w-chart","type":"chart","refId":"c1","x":0,"y":0,"w":6,"h":4}
+                   ]}]}}
+                ]}
+                """);
+        assertDoesNotThrow(() -> LayoutConfigValidator.validate(layout));
+    }
+
+    @Test
+    void acceptsMobileWidgetsLayout() throws Exception {
+        var layout = mapper.readTree("""
+                {"widgets":[],
+                 "mobile":{"widgets":[
+                   {"id":"m1","type":"text","x":0,"y":0,"w":12,"h":2,"config":{"content":"hi"}}
+                 ]}}
+                """);
+        assertDoesNotThrow(() -> LayoutConfigValidator.validate(layout));
+    }
+
+    @Test
     void rejectsTabWithUnknownWidgetRef() throws Exception {
         var layout = mapper.readTree("""
                 {"widgets":[

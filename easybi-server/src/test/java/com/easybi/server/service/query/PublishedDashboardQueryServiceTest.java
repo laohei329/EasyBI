@@ -1,28 +1,26 @@
 package com.easybi.server.service.query;
 
 import com.easybi.common.exception.BizException;
-import com.easybi.query.ChartQueryResult;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.mapper.BiDashboardMapper;
+import com.easybi.server.security.EasyBiUserDetails;
 import com.easybi.server.security.ResourceAccessService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class PublishedDashboardQueryServiceTest {
@@ -34,57 +32,73 @@ class PublishedDashboardQueryServiceTest {
     @Mock
     DashboardQueryService dashboardQueryService;
 
-    ObjectMapper objectMapper = new ObjectMapper();
     PublishedDashboardQueryService service;
 
     @BeforeEach
     void setUp() {
+        SecurityContextHolder.clearContext();
         service = new PublishedDashboardQueryService(
-                dashboardMapper, objectMapper, resourceAccessService, dashboardQueryService);
+                dashboardMapper, new ObjectMapper(), resourceAccessService, dashboardQueryService);
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
-    void parseRequireAuth_defaultsTrueWhenMissing() {
-        BiDashboard dashboard = new BiDashboard();
-        dashboard.setPublishConfig(null);
-        assertTrue(service.parseRequireAuth(dashboard));
+    void requirePublishedMetadataAccess_anonymousPublic_delegatesAnonymousAcl() {
+        BiDashboard dashboard = published(false);
+
+        assertDoesNotThrow(() -> service.requirePublishedMetadataAccess(dashboard));
+
+        verify(resourceAccessService).requireAnonymousPublishedAccess(dashboard);
     }
 
     @Test
-    void parseRequireAuth_readsFalseFromJson() throws Exception {
-        BiDashboard dashboard = new BiDashboard();
-        dashboard.setPublishConfig(objectMapper.writeValueAsString(java.util.Map.of("requireAuth", false)));
-        assertFalse(service.parseRequireAuth(dashboard));
+    void requirePublishedMetadataAccess_anonymousPublic_deniedByAcl() {
+        BiDashboard dashboard = published(false);
+        doThrow(new BizException(403, "This dashboard requires authentication"))
+                .when(resourceAccessService).requireAnonymousPublishedAccess(dashboard);
+
+        assertThrows(BizException.class, () -> service.requirePublishedMetadataAccess(dashboard));
     }
 
     @Test
-    void queryDashboardPublic_rejectsWhenRequireAuthEnabled() {
+    void requirePublishedMetadataAccess_authenticatedPublic_delegatesPublishedViewAcl() {
+        BiDashboard dashboard = published(false);
+        authenticateViewer();
+
+        assertDoesNotThrow(() -> service.requirePublishedMetadataAccess(dashboard));
+
+        verify(resourceAccessService).requirePublishedDashboardView(dashboard);
+    }
+
+    @Test
+    void requirePublishedMetadataAccess_requireAuth_delegatesPublishedViewAcl() {
+        BiDashboard dashboard = published(true);
+        authenticateViewer();
+
+        assertDoesNotThrow(() -> service.requirePublishedMetadataAccess(dashboard));
+
+        verify(resourceAccessService).requirePublishedDashboardView(dashboard);
+    }
+
+    private static void authenticateViewer() {
+        EasyBiUserDetails user = new EasyBiUserDetails(
+                "user-1", "viewer", "",
+                List.of("viewer"), List.of("role-viewer"),
+                List.of("dashboard:view"),
+                true, null, false);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+    }
+
+    private static BiDashboard published(boolean requireAuth) {
         BiDashboard dashboard = new BiDashboard();
-        dashboard.setId("d1");
+        dashboard.setId("dash-1");
         dashboard.setIsPublished(1);
-        dashboard.setPublishConfig("{\"requireAuth\":true}");
-        when(dashboardMapper.selectOne(any())).thenReturn(dashboard);
-
-        BizException ex = assertThrows(BizException.class, () ->
-                service.queryDashboardPublic("d1", null, null, null));
-        assertEquals(403, ex.getCode());
-        verify(dashboardQueryService, never()).executeBatch(
-                any(), any(), any(), any(), any(), any(), any(Boolean.class), any());
-    }
-
-    @Test
-    void queryDashboardPublic_delegatesWhenAnonymousAllowed() {
-        BiDashboard dashboard = new BiDashboard();
-        dashboard.setId("d1");
-        dashboard.setTenantId("tenant-a");
-        dashboard.setIsPublished(1);
-        dashboard.setPublishConfig("{\"requireAuth\":false}");
-        when(dashboardMapper.selectOne(any())).thenReturn(dashboard);
-        when(dashboardQueryService.executeBatch(
-                any(), any(), any(), any(), any(), any(), eq(true), eq("tenant-a")))
-                .thenReturn(List.of(ChartQueryResult.success("c1", List.of(), List.of(), 1, false)));
-
-        List<ChartQueryResult> results = service.queryDashboardPublic("d1", null, null, null);
-        assertEquals(1, results.size());
+        dashboard.setPublishConfig("{\"requireAuth\":" + requireAuth + "}");
+        return dashboard;
     }
 }

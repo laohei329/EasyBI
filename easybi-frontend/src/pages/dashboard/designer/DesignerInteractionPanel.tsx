@@ -12,18 +12,21 @@ import type { DrillConfig, JumpConfig } from '../../../types/interaction';
 
 interface Props {
   chart: ChartItem;
+  /** 仅可编辑时拉取仪表盘列表（跳转目标） */
+  canEdit?: boolean;
 }
 
-export default function DesignerInteractionPanel({ chart }: Props) {
+export default function DesignerInteractionPanel({ chart, canEdit = true }: Props) {
   const updateChart = useDashboardStore((s) => s.updateChart);
   const { data: dashboards = [] } = useQuery({
     queryKey: queryKeys.dashboards(),
     queryFn: fetchDashboards,
+    enabled: canEdit,
   });
   const { data: dataset } = useQuery({
-    queryKey: queryKeys.datasetFields(chart.datasetId),
-    queryFn: () => fetchDataset(chart.datasetId),
-    enabled: !!chart.datasetId,
+    queryKey: queryKeys.datasetFields(chart.datasetId ?? ''),
+    queryFn: () => fetchDataset(chart.datasetId!),
+    enabled: canEdit && !!chart.datasetId,
   });
 
   const dimOptions = useMemo(

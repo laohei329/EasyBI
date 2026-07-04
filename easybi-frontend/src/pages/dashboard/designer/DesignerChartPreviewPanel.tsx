@@ -9,6 +9,7 @@ import type { DrillStackEntry } from '../../../types/interaction';
 import { exportChartAsPng } from '../../../utils/exportChart';
 import { exportChartExcelAsync } from '../../../api/export';
 import { axiosErrorMessage } from '../../../api/request';
+import type { DashboardQueryBody } from '../../../utils/dashboardQueryFilters';
 import { translateChartQueryError } from '../../../utils/messages';
 
 interface Props {
@@ -16,7 +17,7 @@ interface Props {
   previewData?: ChartQueryResult;
   batchLoading?: boolean;
   drillStack: DrillStackEntry[];
-  exportQueryBody: unknown;
+  exportQueryBody: DashboardQueryBody | undefined;
   onDrillPop?: (chartId: string, depth: number) => void;
   onDrillClear?: (chartId: string) => void;
   onChartSliceClick?: (chartId: string, fieldName: string, value: string) => void;
@@ -96,7 +97,11 @@ export default function DesignerChartPreviewPanel({
         onPop={(chartId, depth) => onDrillPop?.(chartId, depth)}
         onClear={(chartId) => onDrillClear?.(chartId)}
       />
-      <div style={{ flex: 1, minHeight: 240, overflow: 'auto' }} data-chart-export={chart.id}>
+      <div
+        className={chart.chartType === 'kpi' ? 'dashboard-kpi-preview' : undefined}
+        style={{ flex: 1, minHeight: chart.chartType === 'kpi' ? 160 : 240, overflow: 'auto' }}
+        data-chart-export={chart.id}
+      >
         <ChartWidget
           key={`${chart.id}-${chart.chartType}-${JSON.stringify(chart.config)}-${previewData?.queryTimeMs ?? 'idle'}`}
           chart={chart}
@@ -108,7 +113,7 @@ export default function DesignerChartPreviewPanel({
               : undefined
           }
           embedded
-          showInlineTitle
+          showInlineTitle={chart.chartType !== 'kpi'}
           showQueryMeta
         />
       </div>

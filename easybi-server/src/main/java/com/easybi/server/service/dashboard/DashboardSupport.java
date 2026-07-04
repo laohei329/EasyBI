@@ -3,9 +3,12 @@ package com.easybi.server.service.dashboard;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.easybi.common.exception.BizException;
 import com.easybi.server.validation.layout.DashboardConfigNormalizer;
+import com.easybi.server.validation.layout.PublicLayoutSanitizer;
 import com.easybi.server.validation.layout.DashboardSaveValidator;
 import com.easybi.server.dto.ChartDto;
 import com.easybi.server.dto.DashboardDetailResponse;
+import com.easybi.server.dto.PublicChartDto;
+import com.easybi.server.dto.PublicDashboardDetailResponse;
 import com.easybi.server.entity.BiChart;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.entity.BiDashboardVersion;
@@ -65,8 +68,7 @@ public class DashboardSupport {
 
     public BiDashboard require(String id) {
         BiDashboard d = dashboardMapper.selectOne(active()
-                .eq(BiDashboard::getId, id)
-                .eq(BiDashboard::getTenantId, userContextService.currentTenantId()));
+                .eq(BiDashboard::getId, id));
         if (d == null) {
             throw new BizException(404, "Dashboard not found");
         }
@@ -76,7 +78,6 @@ public class DashboardSupport {
     public BiDashboard requireDeleted(String id) {
         BiDashboard d = dashboardMapper.selectOne(new LambdaQueryWrapper<BiDashboard>()
                 .eq(BiDashboard::getId, id)
-                .eq(BiDashboard::getTenantId, userContextService.currentTenantId())
                 .isNotNull(BiDashboard::getDeletedAt));
         if (d == null) {
             throw new BizException(404, "Deleted dashboard not found in trash");
@@ -96,7 +97,8 @@ public class DashboardSupport {
         dashboardMapper.deleteById(id);
     }
 
-    public DashboardDetailResponse toDetail(BiDashboard dashboard, List<BiChart> charts, boolean includeToken) {
+    public DashboardDetailResponse toDetail(BiDashboard dashboard, List<BiChart> charts,
+                                            boolean includeToken, boolean canEdit, boolean canResourceManage) {
         JsonNode layout = DashboardConfigNormalizer.normalizeLayout(
                 parseJson(dashboard.getLayoutConfig()), objectMapper);
         List<ChartDto> chartDtos = charts.stream()
@@ -116,11 +118,40 @@ public class DashboardSupport {
                 dashboard.getId(),
                 dashboard.getName(),
                 dashboard.getDescription(),
-                dashboard.getCategoryId(),
                 dashboard.getVersion(),
                 dashboard.published(),
                 parsePublishRequireAuth(dashboard),
                 includeToken ? dashboard.getPublishToken() : null,
+                layout,
+                parseJson(dashboard.getThemeConfig()),
+                chartDtos,
+                canEdit,
+                canResourceManage);
+    }
+
+    public PublicDashboardDetailResponse toPublicDetail(BiDashboard dashboard, List<BiChart> charts) {
+        JsonNode layout = PublicLayoutSanitizer.redactForPublic(
+                DashboardConfigNormalizer.normalizeLayout(
+                        parseJson(dashboard.getLayoutConfig()), objectMapper));
+        List<PublicChartDto> chartDtos = charts.stream()
+                .map(c -> {
+                    DashboardConfigNormalizer.NormalizedChart norm = DashboardConfigNormalizer.normalizeChart(
+                            c.getChartType(), parseJson(c.getConfig()), objectMapper);
+                    return new PublicChartDto(
+                            c.getId(),
+                            c.getWidgetId(),
+                            norm.chartType(),
+                            c.getTitle(),
+                            norm.config());
+                })
+                .toList();
+        return new PublicDashboardDetailResponse(
+                dashboard.getId(),
+                dashboard.getName(),
+                dashboard.getDescription(),
+                dashboard.getVersion(),
+                dashboard.published(),
+                parsePublishRequireAuth(dashboard),
                 layout,
                 parseJson(dashboard.getThemeConfig()),
                 chartDtos);
@@ -222,17 +253,28 @@ public class DashboardSupport {
                 .map(ChartDto::id)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        JsonNode widgets = layout.path("widgets");
+        validateChartWidgetsInArray(layout.path("widgets"), chartIds);
+        validateChartWidgetsInArray(layout.path("mobile").path("widgets"), chartIds);
+    }
+
+    private void validateChartWidgetsInArray(JsonNode widgets, Set<String> chartIds) {
         if (!widgets.isArray()) {
             return;
         }
         for (JsonNode w : widgets) {
-            if (!"chart".equals(w.path("type").asText())) {
-                continue;
+            if ("chart".equals(w.path("type").asText())) {
+                String refId = w.path("refId").asText("").trim();
+                if (refId.isBlank() || !chartIds.contains(refId)) {
+                    throw new BizException(400, "Layout chart widget refId must reference an existing chart id");
+                }
             }
-            String refId = w.path("refId").asText("").trim();
-            if (refId.isBlank() || !chartIds.contains(refId)) {
-                throw new BizException(400, "Layout chart widget refId must reference an existing chart id");
+            if ("tab".equals(w.path("type").asText())) {
+                JsonNode tabs = w.path("config").path("tabs");
+                if (tabs.isArray()) {
+                    for (JsonNode tab : tabs) {
+                        validateChartWidgetsInArray(tab.path("widgets"), chartIds);
+                    }
+                }
             }
         }
     }

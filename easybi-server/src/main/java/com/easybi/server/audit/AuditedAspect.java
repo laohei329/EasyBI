@@ -5,8 +5,6 @@ import com.easybi.server.dto.AuthResult;
 import com.easybi.server.dto.LoginRequest;
 import com.easybi.server.dto.PublishResponse;
 import com.easybi.server.dto.ResourcePermissionResponse;
-import com.easybi.server.dto.TenantCreateResponse;
-import com.easybi.server.dto.TenantResponse;
 import com.easybi.server.dto.VersionResponse;
 import com.easybi.server.security.EasyBiUserDetails;
 import com.easybi.server.security.UserContextService;
@@ -60,7 +58,7 @@ public class AuditedAspect {
             resourceId = resolveAfterProceed(audited.resourceId(), resourceId, context);
             LoginContext loginCtx = resolveLoginContext(joinPoint.getArgs(), result);
             ActorContext effective = loginCtx != null
-                    ? new ActorContext(loginCtx.tenantId(), loginCtx.userId())
+                    ? new ActorContext(loginCtx.userId())
                     : actor;
             if (loginCtx != null && resourceId.isBlank()) {
                 resourceId = loginCtx.username();
@@ -74,7 +72,7 @@ public class AuditedAspect {
                 ActorContext effective = actor;
                 LoginRequest loginRequest = findLoginRequest(joinPoint.getArgs());
                 if (loginRequest != null) {
-                    effective = new ActorContext(null, null);
+                    effective = new ActorContext(null);
                     if (resourceId.isBlank()) {
                         resourceId = loginRequest.username();
                     }
@@ -102,7 +100,6 @@ public class AuditedAspect {
                 detail,
                 success,
                 error,
-                actor.tenantId(),
                 actor.userId(),
                 ip,
                 userAgent);
@@ -111,9 +108,9 @@ public class AuditedAspect {
     /** 在请求线程捕获操作者，避免 {@code @Async} 丢失 SecurityContext。 */
     private ActorContext captureActor() {
         try {
-            return new ActorContext(userContextService.currentTenantId(), userContextService.currentUserId());
+            return new ActorContext(userContextService.currentUserId());
         } catch (Exception e) {
-            return new ActorContext(null, null);
+            return new ActorContext(null);
         }
     }
 
@@ -172,14 +169,6 @@ public class AuditedAspect {
                 detail.put("permission", p.permission());
             } else if (result instanceof AuthResult auth) {
                 detail.put("roles", auth.session().roles());
-            } else if (result instanceof TenantCreateResponse created) {
-                detail.put("adminUsername", created.adminUsername());
-                if (created.tenant() != null) {
-                    detail.put("plan", created.tenant().plan());
-                }
-            } else if (result instanceof TenantResponse tenant) {
-                detail.put("status", tenant.status());
-                detail.put("plan", tenant.plan());
             }
             if (detail.isEmpty()) {
                 return null;
@@ -195,15 +184,12 @@ public class AuditedAspect {
             return null;
         }
         LoginRequest request = findLoginRequest(args);
-        String tenantId = auth.session().tenantId() != null && !auth.session().tenantId().isBlank()
-                ? auth.session().tenantId().trim()
-                : "default";
         var authn = SecurityContextHolder.getContext().getAuthentication();
         String userId = authn != null && authn.getPrincipal() instanceof EasyBiUserDetails d
                 ? d.getUserId()
                 : null;
         String username = auth.session().username();
-        return new LoginContext(tenantId, userId, username);
+        return new LoginContext(userId, username);
     }
 
     private LoginRequest findLoginRequest(Object[] args) {
@@ -218,9 +204,9 @@ public class AuditedAspect {
         return null;
     }
 
-    private record ActorContext(String tenantId, String userId) {
+    private record ActorContext(String userId) {
     }
 
-    private record LoginContext(String tenantId, String userId, String username) {
+    private record LoginContext(String userId, String username) {
     }
 }

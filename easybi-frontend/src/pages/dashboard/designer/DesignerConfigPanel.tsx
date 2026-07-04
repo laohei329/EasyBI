@@ -3,7 +3,6 @@ import { useMemo } from 'react';
 import DesignerChartForm from './DesignerChartForm';
 import { useDashboardStore } from '../../../stores/useDashboardStore';
 import type { ChartQueryResult } from '../../../types/chart';
-import type { ChartItem } from '../../../types/dashboard';
 import DesignerTabPanel from './DesignerTabPanel';
 import DesignerTextPanel from './DesignerTextPanel';
 import DesignerFilterPanel from './DesignerFilterPanel';
@@ -13,7 +12,15 @@ import DesignerImagePanel from './DesignerImagePanel';
 import DesignerDividerPanel from './DesignerDividerPanel';
 import DesignerWebPanel from './DesignerWebPanel';
 import ConfigPanelShell from './ConfigPanelShell';
-import type { DividerConfig, FilterConfig, ImageConfig, TabConfig, TextConfig, WebConfig } from '../../../types/dashboard';
+import DesignerFreeLayoutPanel from './DesignerFreeLayoutPanel';
+import {
+  parseDividerConfig,
+  parseFilterConfig,
+  parseImageConfig,
+  parseTabConfig,
+  parseTextConfig,
+  parseWebConfig,
+} from '../../../utils/widgetConfig';
 import { resolveChartTypeLabel } from '../../../plugins/charts/registry';
 import { resolveEditorCapabilities } from './chartEditorCapabilities';
 import { resolveChartType } from './designerChartConfig';
@@ -25,14 +32,15 @@ interface Props {
   batchLoading?: boolean;
   onOpenPreview?: () => void;
   previewDrawerOpen?: boolean;
+  canEdit?: boolean;
 }
 
 export default function DesignerConfigPanel({
   datasetOptions,
   queryMap,
-  batchLoading,
   onOpenPreview,
   previewDrawerOpen,
+  canEdit = true,
 }: Props) {
   const selectedWidgetId = useDashboardStore((s) => s.selectedWidgetId);
   const configWidgetId = useDashboardStore((s) => s.configWidgetId);
@@ -68,19 +76,22 @@ export default function DesignerConfigPanel({
 
   if (panelView.kind === 'none' || !widget) {
     return (
-      <div style={{ padding: 16 }}>
-        {selectedWidgetId ? (
-          <>
-            <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
-              已选中组件。双击组件或点击工具栏「配置」进入编辑，单击仅用于拖拽与布局。
-            </Typography.Text>
-            <Button type="primary" size="small" onClick={() => openWidgetConfig(selectedWidgetId)}>
-              配置选中组件
-            </Button>
-          </>
-        ) : (
-          <Typography.Text type="secondary">选中画布上的组件后，双击或点击「配置」进行编辑</Typography.Text>
-        )}
+      <div>
+        <DesignerFreeLayoutPanel />
+        <div style={{ padding: 16 }}>
+          {selectedWidgetId ? (
+            <>
+              <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
+                已选中组件。双击组件或点击工具栏「配置」进入编辑，单击仅用于拖拽与布局。
+              </Typography.Text>
+              <Button type="primary" size="small" onClick={() => openWidgetConfig(selectedWidgetId)}>
+                配置选中组件
+              </Button>
+            </>
+          ) : (
+            <Typography.Text type="secondary">选中画布上的组件后，双击或点击「配置」进行编辑</Typography.Text>
+          )}
+        </div>
       </div>
     );
   }
@@ -88,7 +99,7 @@ export default function DesignerConfigPanel({
   if (panelView.kind === 'tab') {
     return (
       <ConfigPanelShell onDone={finishConfig}>
-        <DesignerTabPanel widgetId={widget.id} config={(widget.config ?? { tabs: [] }) as unknown as TabConfig} />
+        <DesignerTabPanel widgetId={widget.id} config={parseTabConfig(widget.config)} />
       </ConfigPanelShell>
     );
   }
@@ -96,7 +107,7 @@ export default function DesignerConfigPanel({
   if (panelView.kind === 'text') {
     return (
       <ConfigPanelShell onDone={finishConfig}>
-        <DesignerTextPanel widgetId={widget.id} config={(widget.config ?? {}) as unknown as TextConfig} />
+        <DesignerTextPanel widgetId={widget.id} config={parseTextConfig(widget.config)} />
       </ConfigPanelShell>
     );
   }
@@ -106,8 +117,9 @@ export default function DesignerConfigPanel({
       <ConfigPanelShell onDone={finishConfig}>
         <DesignerFilterPanel
           widgetId={widget.id}
-          config={(widget.config ?? {}) as FilterConfig}
+          config={parseFilterConfig(widget.config)}
           datasetOptions={datasetOptions}
+          canEdit={canEdit}
         />
       </ConfigPanelShell>
     );
@@ -116,7 +128,7 @@ export default function DesignerConfigPanel({
   if (panelView.kind === 'image') {
     return (
       <ConfigPanelShell onDone={finishConfig}>
-        <DesignerImagePanel widgetId={widget.id} config={(widget.config ?? { url: '' }) as unknown as ImageConfig} />
+        <DesignerImagePanel widgetId={widget.id} config={parseImageConfig(widget.config)} />
       </ConfigPanelShell>
     );
   }
@@ -124,7 +136,7 @@ export default function DesignerConfigPanel({
   if (panelView.kind === 'divider') {
     return (
       <ConfigPanelShell onDone={finishConfig}>
-        <DesignerDividerPanel widgetId={widget.id} config={(widget.config ?? {}) as unknown as DividerConfig} />
+        <DesignerDividerPanel widgetId={widget.id} config={parseDividerConfig(widget.config)} />
       </ConfigPanelShell>
     );
   }
@@ -132,7 +144,7 @@ export default function DesignerConfigPanel({
   if (panelView.kind === 'web') {
     return (
       <ConfigPanelShell onDone={finishConfig}>
-        <DesignerWebPanel widgetId={widget.id} config={(widget.config ?? { url: '' }) as unknown as WebConfig} />
+        <DesignerWebPanel widgetId={widget.id} config={parseWebConfig(widget.config)} />
       </ConfigPanelShell>
     );
   }
@@ -195,6 +207,7 @@ export default function DesignerConfigPanel({
         selectionKey={configWidgetId ?? ''}
         datasetOptions={datasetOptions}
         previewQuery={previewData}
+        canEdit={canEdit}
         onChartChange={(patch) => updateChart(chart.id, patch)}
       />
 
@@ -206,7 +219,7 @@ export default function DesignerConfigPanel({
         />
       )}
 
-      {caps.showInteraction && <DesignerInteractionPanel chart={chart} />}
+      {caps.showInteraction && <DesignerInteractionPanel chart={chart} canEdit={canEdit} />}
 
       <Button danger size="small" style={{ marginTop: 16 }} onClick={() => removeWidget(widget.id)}>
         删除图表

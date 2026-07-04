@@ -1,5 +1,19 @@
 import type { DashboardSetState, DashboardGetState } from './types';
-import { commitHistorySnapshot, pushHistoryStack, snapshotOf, applySnapshot } from './historyHelpers';
+import { commitHistorySnapshot, pushHistoryStack, snapshotLayoutOnly, applySnapshot } from './historyHelpers';
+
+function withLayoutWidgets(
+  layoutConfig: ReturnType<DashboardGetState>['layoutConfig'],
+  layoutMode: ReturnType<DashboardGetState>['layoutMode'],
+  widgets: ReturnType<DashboardGetState>['layoutConfig']['widgets'],
+) {
+  if (layoutMode === 'mobile') {
+    return {
+      ...layoutConfig,
+      mobile: { ...layoutConfig.mobile, widgets },
+    };
+  }
+  return { ...layoutConfig, widgets };
+}
 
 export function createLayoutActions(set: DashboardSetState, get: DashboardGetState) {
   return {
@@ -13,31 +27,38 @@ export function createLayoutActions(set: DashboardSetState, get: DashboardGetSta
 
     setLayoutBackground: (background: string) => {
       const layoutConfig = { ...get().layoutConfig, background };
-      set({ layoutConfig, dirty: true });
+      set({ layoutConfig, dirty: true, layoutDirty: true });
     },
 
     applyGridLayouts: (widgets: ReturnType<typeof get>['layoutConfig']['widgets']) => {
+      const { layoutConfig, layoutMode } = get();
       set({
-        layoutConfig: { ...get().layoutConfig, widgets },
+        layoutConfig: withLayoutWidgets(layoutConfig, layoutMode, widgets),
         dirty: true,
+        layoutDirty: true,
       });
     },
 
     commitGridLayouts: (widgets: ReturnType<typeof get>['layoutConfig']['widgets']) => {
-      const before = snapshotOf(get());
-      const { history, historyIndex } = get();
+      const { history, historyIndex, layoutConfig, layoutMode } = get();
+      const baseline = historyIndex >= 0 ? history[historyIndex] : null;
+      const before = snapshotLayoutOnly(get(), baseline);
       const { history: h, historyIndex: i } = pushHistoryStack(history, historyIndex, before);
       set({
         history: h,
         historyIndex: i,
-        layoutConfig: { ...get().layoutConfig, widgets },
+        layoutConfig: withLayoutWidgets(layoutConfig, layoutMode, widgets),
         dirty: true,
+        layoutDirty: true,
       });
     },
+
+    markLayoutClean: () => set({ layoutDirty: false }),
 
     selectWidget: (widgetId: string | null) =>
       set((s) => ({
         selectedWidgetId: widgetId,
+        selectedWidgetIds: widgetId ? [widgetId] : [],
         historyWidgetId: null,
         configWidgetId: widgetId != null && widgetId === s.configWidgetId ? s.configWidgetId : null,
       })),
@@ -89,15 +110,16 @@ export function createChartEditActions(set: DashboardSetState, get: DashboardGet
     },
 
     updateChart: (chartId: string, patch: Partial<ReturnType<DashboardGetState>['charts'][number]>) => {
+      const charts = get().charts.map((c) => {
+        if (c.id !== chartId) return c;
+        const next = { ...c, ...patch };
+        if (patch.config) {
+          next.config = { ...c.config, ...patch.config };
+        }
+        return next;
+      });
       set({
-        charts: get().charts.map((c) => {
-          if (c.id !== chartId) return c;
-          const next = { ...c, ...patch };
-          if (patch.config) {
-            next.config = { ...c.config, ...patch.config };
-          }
-          return next;
-        }),
+        charts,
         dirty: true,
       });
     },

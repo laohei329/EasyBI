@@ -1,21 +1,8 @@
 -- Flyway V1 (SQL Server): metadata baseline DDL + seed
--- Includes bi_tenant, bi_audit_log, bi_refresh_token, category tenant_id, export request_payload
-
-CREATE TABLE bi_category (
-    id              NVARCHAR(36) PRIMARY KEY,
-    tenant_id       NVARCHAR(36) NOT NULL DEFAULT 'default',
-    name            NVARCHAR(200) NOT NULL,
-    parent_id       NVARCHAR(36),
-    category_type   NVARCHAR(20) NOT NULL,
-    sort_order      INT DEFAULT 0,
-    created_at      DATETIME2 DEFAULT SYSUTCDATETIME()
-);
-
-CREATE INDEX idx_category_tenant_type ON bi_category (tenant_id, category_type);
+-- Includes bi_audit_log, bi_refresh_token, export request_payload
 
 CREATE TABLE bi_data_source (
     id              NVARCHAR(36) PRIMARY KEY,
-    tenant_id       NVARCHAR(36) DEFAULT 'default',
     name            NVARCHAR(200) NOT NULL,
     source_type     NVARCHAR(50) NOT NULL,
     config          NVARCHAR(MAX) NOT NULL,
@@ -24,17 +11,14 @@ CREATE TABLE bi_data_source (
     sync_interval   INT DEFAULT 3600,
     last_sync_at    DATETIME2,
     schema_stale    SMALLINT DEFAULT 0,
-    category_id     NVARCHAR(36),
     created_by      NVARCHAR(36),
     created_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
     updated_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
-    deleted_at      DATETIME2,
-    CONSTRAINT fk_ds_category FOREIGN KEY (category_id) REFERENCES bi_category(id)
+    deleted_at      DATETIME2
 );
 
 CREATE TABLE bi_dataset (
     id              NVARCHAR(36) PRIMARY KEY,
-    tenant_id       NVARCHAR(36) DEFAULT 'default',
     name            NVARCHAR(200) NOT NULL,
     source_id       NVARCHAR(36),
     dataset_type    NVARCHAR(20) NOT NULL,
@@ -44,17 +28,14 @@ CREATE TABLE bi_dataset (
     schema_snapshot NVARCHAR(MAX),
     schema_stale    SMALLINT DEFAULT 0,
     publish_safe    SMALLINT DEFAULT 0,
-    category_id     NVARCHAR(36),
     description     NVARCHAR(MAX),
     created_by      NVARCHAR(36),
     created_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
     updated_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
-    CONSTRAINT fk_dataset_source FOREIGN KEY (source_id) REFERENCES bi_data_source(id),
-    CONSTRAINT fk_dataset_category FOREIGN KEY (category_id) REFERENCES bi_category(id)
+    CONSTRAINT fk_dataset_source FOREIGN KEY (source_id) REFERENCES bi_data_source(id)
 );
 
 CREATE INDEX idx_dataset_source ON bi_dataset(source_id);
-CREATE INDEX idx_dataset_category ON bi_dataset(category_id);
 
 CREATE TABLE bi_dataset_relation (
     id              NVARCHAR(36) PRIMARY KEY,
@@ -89,7 +70,6 @@ CREATE INDEX idx_field_dataset ON bi_dataset_field(dataset_id);
 
 CREATE TABLE bi_dashboard (
     id              NVARCHAR(36) PRIMARY KEY,
-    tenant_id       NVARCHAR(36) DEFAULT 'default',
     name            NVARCHAR(200) NOT NULL,
     description     NVARCHAR(MAX),
     layout_config   NVARCHAR(MAX) NOT NULL,
@@ -100,14 +80,12 @@ CREATE TABLE bi_dashboard (
     publish_token_expires_at DATETIME2 NULL,
     publish_config  NVARCHAR(MAX),
     publish_url     NVARCHAR(500),
-    category_id     NVARCHAR(36),
     permission_type NVARCHAR(20) DEFAULT 'private',
     version         INT DEFAULT 1,
     created_by      NVARCHAR(36),
     created_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
     updated_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
-    deleted_at      DATETIME2,
-    CONSTRAINT fk_dashboard_category FOREIGN KEY (category_id) REFERENCES bi_category(id)
+    deleted_at      DATETIME2
 );
 
 CREATE TABLE bi_chart (
@@ -130,17 +108,15 @@ CREATE INDEX idx_chart_dashboard ON bi_chart(dashboard_id);
 
 CREATE TABLE bi_role (
     id              NVARCHAR(36) PRIMARY KEY,
-    tenant_id       NVARCHAR(36) DEFAULT 'default',
     name            NVARCHAR(100) NOT NULL,
     description     NVARCHAR(MAX),
     permissions     NVARCHAR(MAX) NOT NULL,
     created_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
-    CONSTRAINT uk_role_tenant_name UNIQUE (tenant_id, name)
+    CONSTRAINT uk_role_name UNIQUE (name)
 );
 
 CREATE TABLE bi_user (
     id              NVARCHAR(36) PRIMARY KEY,
-    tenant_id       NVARCHAR(36) DEFAULT 'default',
     username        NVARCHAR(100) NOT NULL,
     password_hash   NVARCHAR(255) NOT NULL,
     display_name    NVARCHAR(200),
@@ -148,7 +124,7 @@ CREATE TABLE bi_user (
     status          NVARCHAR(20) DEFAULT 'active',
     last_login_at   DATETIME2,
     created_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
-    CONSTRAINT uk_user_tenant_username UNIQUE (tenant_id, username)
+    CONSTRAINT uk_user_username UNIQUE (username)
 );
 
 CREATE TABLE bi_user_role (
@@ -161,7 +137,6 @@ CREATE TABLE bi_user_role (
 
 CREATE TABLE bi_resource_permission (
     id              NVARCHAR(36) PRIMARY KEY,
-    tenant_id       NVARCHAR(36) DEFAULT 'default',
     resource_type   NVARCHAR(50) NOT NULL,
     resource_id     NVARCHAR(36) NOT NULL,
     subject_type    NVARCHAR(20) NOT NULL,
@@ -171,6 +146,8 @@ CREATE TABLE bi_resource_permission (
 );
 
 CREATE INDEX idx_resource_perm ON bi_resource_permission(resource_type, resource_id);
+CREATE UNIQUE INDEX uk_resource_perm_subject
+    ON bi_resource_permission (resource_type, resource_id, subject_type, subject_id);
 
 CREATE TABLE bi_dashboard_version (
     id              NVARCHAR(36) PRIMARY KEY,
@@ -184,7 +161,6 @@ CREATE TABLE bi_dashboard_version (
 
 CREATE TABLE bi_query_log (
     id              NVARCHAR(36) PRIMARY KEY,
-    tenant_id       NVARCHAR(36) DEFAULT 'default',
     user_id         NVARCHAR(36),
     chart_id        NVARCHAR(36),
     dataset_id      NVARCHAR(36),
@@ -200,11 +176,9 @@ CREATE TABLE bi_query_log (
 
 CREATE INDEX idx_query_log_user ON bi_query_log(user_id);
 CREATE INDEX idx_query_log_time ON bi_query_log(created_at);
-CREATE INDEX idx_query_log_tenant_time ON bi_query_log (tenant_id, created_at);
 
 CREATE TABLE bi_export_task (
     id              NVARCHAR(36) PRIMARY KEY,
-    tenant_id       NVARCHAR(36) DEFAULT 'default',
     user_id         NVARCHAR(36) NOT NULL,
     task_type       NVARCHAR(20) NOT NULL,
     resource_type   NVARCHAR(20) NOT NULL,
@@ -226,27 +200,16 @@ CREATE INDEX idx_export_task_status ON bi_export_task(status);
 CREATE TABLE bi_refresh_token (
     jti          NVARCHAR(64)  NOT NULL PRIMARY KEY,
     user_id      NVARCHAR(36)  NOT NULL,
-    tenant_id    NVARCHAR(64)  NOT NULL,
     expires_at   DATETIME2     NOT NULL,
     revoked      SMALLINT   NOT NULL DEFAULT 0,
     created_at   DATETIME2     NOT NULL
 );
 
 -- V17: ??
-CREATE TABLE bi_tenant (
-    id              NVARCHAR(36) PRIMARY KEY,
-    name            NVARCHAR(100) NOT NULL,
-    status          NVARCHAR(20) NOT NULL DEFAULT 'active',
-    plan            NVARCHAR(20) DEFAULT 'standard',
-    config          NVARCHAR(MAX),
-    created_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
-    updated_at      DATETIME2 DEFAULT SYSUTCDATETIME()
-);
 
 -- V18: ????
 CREATE TABLE bi_audit_log (
     id              NVARCHAR(36) PRIMARY KEY,
-    tenant_id       NVARCHAR(36) NOT NULL DEFAULT 'default',
     user_id         NVARCHAR(36),
     action          NVARCHAR(64) NOT NULL,
     resource_type   NVARCHAR(50),
@@ -259,7 +222,6 @@ CREATE TABLE bi_audit_log (
     created_at      DATETIME2 DEFAULT SYSUTCDATETIME()
 );
 
-CREATE INDEX idx_audit_tenant_time ON bi_audit_log (tenant_id, created_at);
 CREATE INDEX idx_audit_action ON bi_audit_log (action);
 
 CREATE INDEX idx_refresh_user ON bi_refresh_token (user_id);
@@ -268,13 +230,11 @@ CREATE INDEX idx_refresh_user ON bi_refresh_token (user_id);
 -- 种子数据（原 V2 RBAC + V3 演示；不插入用户，dev 由 DevSeedUserBootstrap 补演示账号）
 -- ---------------------------------------------------------------------------
 
-INSERT INTO bi_tenant (id, name, status, plan)
-VALUES ('default', 'Default Tenant', 'active', 'standard');
 
-INSERT INTO bi_role (id, tenant_id, name, description, permissions) VALUES
-    ('role-admin', 'default', 'admin', 'Administrator',
-     '["datasource:manage","datasource:view","dataset:manage","dataset:view","dashboard:manage","dashboard:view","platform:manage","audit:view"]'),
-    ('role-viewer', 'default', 'viewer', 'Read-only viewer',
+INSERT INTO bi_role (id, name, description, permissions) VALUES
+    ('role-admin', 'admin', 'Administrator',
+     '["datasource:manage","datasource:view","dataset:manage","dataset:view","dashboard:manage","dashboard:view","audit:view","user:manage","role:manage"]'),
+    ('role-viewer', 'viewer', 'Read-only viewer',
      '["datasource:view","dataset:view","dashboard:view"]');
 
 CREATE TABLE demo_orders (
@@ -312,17 +272,17 @@ INSERT INTO demo_orders (id, order_date, region, product, amount, quantity) VALU
 
 SET IDENTITY_INSERT demo_orders OFF;
 
-INSERT INTO bi_data_source (id, tenant_id, name, source_type, config, pool_config, status, created_by)
+INSERT INTO bi_data_source (id, name, source_type, config, pool_config, status, created_by)
 VALUES (
-    N'ds-demo-mysql', N'default', N'演示 SQL Server', N'jdbc',
-    N'{"jdbcUrl":"jdbc:sqlserver://localhost:1433;databaseName=easybi;encrypt=false;trustServerCertificate=true","driverClassName":"com.microsoft.sqlserver.jdbc.SQLServerDriver","sqlDialect":"sqlserver","username":"sa","schema":"dbo"}',
-    N'{"maxPoolSize":5,"queryTimeoutMs":30000}',
-    N'active', N'user-admin'
+    'ds-demo-mysql', N'演示 MySQL', 'mysql',
+    '{"host":"localhost","port":3306,"database":"easybi","username":"root","schema":"easybi"}',
+    '{"maxPoolSize":5,"queryTimeoutMs":30000}',
+    'active', 'user-admin'
 );
 
-INSERT INTO bi_dataset (id, tenant_id, name, source_id, dataset_type, query_config, cache_ttl, description, publish_safe, created_by)
+INSERT INTO bi_dataset (id, name, source_id, dataset_type, query_config, cache_ttl, description, publish_safe, created_by)
 VALUES (
-    'dataset-orders', 'default', N'销售订单', 'ds-demo-mysql', 'table',
+    'dataset-orders', N'销售订单', 'ds-demo-mysql', 'table',
     N'{"schema":"dbo","table":"demo_orders"}',
     300, N'演示订单明细表', 1, 'user-admin'
 );
@@ -342,9 +302,9 @@ INSERT INTO bi_dataset_field (
     1, '[amount] * [quantity]', 10, 1
 );
 
-INSERT INTO bi_dashboard (id, tenant_id, name, description, layout_config, theme_config, version, is_published, publish_token, publish_config, publish_url, created_by)
+INSERT INTO bi_dashboard (id, name, description, layout_config, theme_config, version, is_published, publish_token, publish_config, publish_url, created_by)
 VALUES (
-    'dashboard-sales', 'default', N'销售概览', N'演示仪表盘（整合终态）',
+    'dashboard-sales', N'销售概览', N'演示仪表盘（整合终态）',
     '{
   "grid": {"cols": 12, "rowHeight": 30, "compactType": "vertical", "margin": [8, 8]},
   "background": "#f5f5f5",

@@ -18,11 +18,14 @@ export interface Dataset {
   cacheTtl?: number;
   schemaSnapshot?: Record<string, unknown>;
   description?: string;
-  categoryId?: string | null;
   /** 允许在匿名公开仪表盘中使用 */
   publishSafe?: boolean;
   fields: DatasetField[];
   relations?: DatasetRelation[];
+  /** 当前用户是否可编辑 */
+  canManage?: boolean;
+  /** 当前用户是否可管理该资源（manage ACL：删除/授权等） */
+  canResourceManage?: boolean;
 }
 
 export interface DatasetRelation {
@@ -39,7 +42,6 @@ export interface DatasetRequest {
   datasetType: string;
   queryConfig: Record<string, unknown>;
   description?: string;
-  categoryId?: string | null;
   cacheTtl?: number;
   publishSafe?: boolean;
   fields?: DatasetField[];

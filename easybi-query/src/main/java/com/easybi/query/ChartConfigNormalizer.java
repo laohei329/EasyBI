@@ -46,6 +46,7 @@ public final class ChartConfigNormalizer {
         }
         if (!"kpi".equals(type)) {
             cfg.remove("kpiCompare");
+            cfg.remove("kpiStyle");
         }
         if (!"combo".equals(type)) {
             cfg.remove("comboSeries");

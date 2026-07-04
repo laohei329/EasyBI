@@ -23,4 +23,10 @@ describe('translateApiMessage', () => {
   it('映射固定 API 文案', () => {
     expect(translateApiMessage('Chart not found')).toBe('图表不存在');
   });
+
+  it('映射 ACL 与公开仪表盘文案', () => {
+    expect(translateApiMessage('Access denied by resource ACL')).toBe('资源访问被拒绝（无 ACL 授权或已被 deny）');
+    expect(translateApiMessage('This dashboard requires authentication')).toBe('此仪表盘需登录后访问');
+    expect(translateApiMessage('datasetId does not match chart')).toBe('数据集与图表不匹配');
+  });
 });

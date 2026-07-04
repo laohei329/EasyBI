@@ -28,6 +28,7 @@ import {
   isDateField,
   isNumericField,
 } from './fieldMeta';
+import { resolveChartEditorMeta } from './chartEditorCapabilities';
 
 type DimItem = {
   field_name: string;
@@ -72,6 +73,7 @@ interface Props {
   chartType: ChartType | undefined;
   plugin: ChartPlugin | undefined;
   datasetId?: string;
+  canEdit?: boolean;
   onAfterPatch?: () => void;
 }
 
@@ -135,13 +137,15 @@ export default function ChartFieldBinder({
   chartType,
   plugin,
   datasetId,
+  canEdit = true,
   onAfterPatch,
 }: Props) {
   const watchedConfig = Form.useWatch(['charts', listIndex, 'config'], form) as ChartConfig | undefined;
 
+  const editorMeta = useMemo(() => resolveChartEditorMeta(chartType), [chartType, plugin]);
   const zones = useMemo(
-    () => getChartFieldZones(chartType, plugin?.editor, watchedConfig),
-    [chartType, plugin, watchedConfig],
+    () => getChartFieldZones(chartType, editorMeta, watchedConfig),
+    [chartType, editorMeta, watchedConfig],
   );
   const [activeZone, setActiveZone] = useState<FieldZoneKey | null>(
     () => zones[0]?.key ?? null,
@@ -155,7 +159,7 @@ export default function ChartFieldBinder({
   const { data: dataset } = useQuery({
     queryKey: queryKeys.datasetFields(datasetId),
     queryFn: () => fetchDataset(datasetId!),
-    enabled: !!datasetId,
+    enabled: canEdit && !!datasetId,
   });
   const fieldByName = useMemo(
     () => new Map((dataset?.fields ?? []).map((f) => [f.fieldName, f])),
@@ -340,7 +344,7 @@ export default function ChartFieldBinder({
         字段芯片可编辑显示名称：表格为表头/导出列名，图表为图例、坐标轴与查询列别名。
       </Typography.Paragraph>
 
-      <DatasetFieldPanel datasetId={datasetId} onFieldClick={onFieldClick} />
+      <DatasetFieldPanel datasetId={datasetId} canEdit={canEdit} onFieldClick={onFieldClick} />
 
       <div style={{ marginTop: 8 }}>
         {zones.map((zone) => {

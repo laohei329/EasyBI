@@ -30,10 +30,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class RedisQueryCacheTest {
 
-    private static final String TENANT = "tenant-a";
     private static final String DATASET = "ds-1";
-    private static final String CACHE_KEY =
-            "easybi:query:tenant:" + TENANT + ":ds:" + DATASET + ":abc123";
+    private static final String CACHE_KEY = "easybi:query:ds:" + DATASET + ":abc123";
 
     @Mock
     StringRedisTemplate redis;
@@ -51,7 +49,7 @@ class RedisQueryCacheTest {
     }
 
     @Test
-    void put_indexesTenantDatasetAndMetaSets() throws Exception {
+    void put_indexesDatasetSet() throws Exception {
         when(redis.opsForValue()).thenReturn(valueOps);
         when(redis.opsForSet()).thenReturn(setOps);
 
@@ -59,11 +57,8 @@ class RedisQueryCacheTest {
 
         verify(valueOps).set(eq(CACHE_KEY), eq(objectMapper.writeValueAsString(List.of("row"))),
                 eq(Duration.ofSeconds(60)));
-        verify(setOps).add("easybi:query:index:tenant:" + TENANT, CACHE_KEY);
-        verify(setOps).add("easybi:query:index:tenant:" + TENANT + ":ds:" + DATASET, CACHE_KEY);
-        verify(setOps).add("easybi:query:index:tenant:" + TENANT + ":ds-indexes",
-                "easybi:query:index:tenant:" + TENANT + ":ds:" + DATASET);
-        verify(redis).expire(eq("easybi:query:index:tenant:" + TENANT + ":ds-indexes"), any(Duration.class));
+        verify(setOps).add("easybi:query:index:ds:" + DATASET, CACHE_KEY);
+        verify(redis).expire(eq("easybi:query:index:ds:" + DATASET), any(Duration.class));
     }
 
     @Test
@@ -80,32 +75,13 @@ class RedisQueryCacheTest {
     @Test
     void evictByPrefix_dataset_usesIndexWithoutScan() {
         when(redis.opsForSet()).thenReturn(setOps);
-        when(setOps.members("easybi:query:index:tenant:" + TENANT + ":ds:" + DATASET))
+        when(setOps.members("easybi:query:index:ds:" + DATASET))
                 .thenReturn(Set.of(CACHE_KEY));
 
-        cache.evictByPrefix(CacheKeyGenerator.datasetPrefix(TENANT, DATASET));
+        cache.evictByPrefix(CacheKeyGenerator.datasetPrefix(DATASET));
 
         verify(redis).unlink(List.of(CACHE_KEY));
-        verify(redis).delete("easybi:query:index:tenant:" + TENANT + ":ds:" + DATASET);
-        verify(redis, never()).scan(any(ScanOptions.class));
-    }
-
-    @Test
-    void evictByPrefix_tenant_cleansDatasetIndexesViaMetaSet() {
-        when(redis.opsForSet()).thenReturn(setOps);
-        String tenantIndex = "easybi:query:index:tenant:" + TENANT;
-        String datasetIndex = tenantIndex + ":ds:" + DATASET;
-        String metaKey = tenantIndex + ":ds-indexes";
-        when(setOps.members(tenantIndex)).thenReturn(Set.of(CACHE_KEY));
-        when(setOps.members(metaKey)).thenReturn(Set.of(datasetIndex));
-
-        cache.evictByPrefix(CacheKeyGenerator.tenantPrefix(TENANT));
-
-        verify(redis).unlink(List.of(CACHE_KEY));
-        verify(redis).delete(Set.of(datasetIndex));
-        verify(redis).delete(metaKey);
-        verify(redis).delete(tenantIndex);
-        verify(redis, never()).keys(any());
+        verify(redis).delete("easybi:query:index:ds:" + DATASET);
         verify(redis, never()).scan(any(ScanOptions.class));
     }
 

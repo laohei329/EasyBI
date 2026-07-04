@@ -4,18 +4,19 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Spin, Typography } from 'antd';
 import axios from 'axios';
-import { useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { fetchPublicDashboard, queryPublicDashboard } from '../../api/publicDashboard';
 import { invalidatePublicDashboardQueries, queryKeys } from '../../api/queryKeys';
 import QueryErrorAlert from '../../components/query/QueryErrorAlert';
-import DashboardGrid from '../../components/dashboard/DashboardGrid';
+import DashboardCanvas from '../../components/dashboard/DashboardCanvas';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { applyGlobalFilterChange } from '../../utils/globalFilterState';
 import { clearCascadeDescendantFilters } from '../../utils/filterCascade';
 import { parseThemeConfig, themeToCssVars } from '../../utils/dashboardTheme';
 import { useDashboardWebSocket } from '../../hooks/useDashboardWebSocket';
-import { useDashboardRuntime, useGridWidth } from '../../hooks/useDashboardRuntime';
+import { useDashboardRuntime, useDashboardGridWidth } from '../../hooks/useDashboardRuntime';
+import { resolveViewerLayout, viewerGridCentered } from '../../utils/dashboardLayoutUtils';
 
 function httpStatus(error: unknown): number | undefined {
   if (axios.isAxiosError(error)) {
@@ -31,13 +32,17 @@ export default function PublicDashboardPage() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
-  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
 
   const { data: dashboard, isLoading, isError, error } = useQuery({
     queryKey: queryKeys.publicDashboard(publishToken!),
     queryFn: () => fetchPublicDashboard(publishToken!),
     enabled: !!publishToken,
-    retry: (count, err) => httpStatus(err) !== 401 && count < 2,
+    retry: (count, err) => {
+      const status = httpStatus(err);
+      if (status != null && status < 500) return false;
+      return count < 2;
+    },
   });
 
   const {
@@ -48,9 +53,33 @@ export default function PublicDashboardPage() {
     queryBody,
     queryBodyKey,
     queryMapFromResults,
-  } = useDashboardRuntime(dashboard, searchParams, { enableInteraction: false });
+  } = useDashboardRuntime(dashboard, searchParams, {
+    enableInteraction: false,
+    loadDatasetFields: false,
+  });
 
-  const gridWidth = useGridWidth(containerRef, [dashboard]);
+  const [viewportWidth, setViewportWidth] = useState(
+    () => (typeof window !== 'undefined' ? window.innerWidth : 1200),
+  );
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const viewerLayout = useMemo(
+    () => (dashboard ? resolveViewerLayout(dashboard.layoutConfig, viewportWidth) : undefined),
+    [dashboard, viewportWidth],
+  );
+  const { gridWidth, containerWidth } = useDashboardGridWidth(
+    canvasRef,
+    [dashboard, viewerLayout],
+    { layout: viewerLayout ?? dashboard?.layoutConfig, mode: 'view' },
+  );
+  const centerGrid = viewerGridCentered(
+    containerWidth,
+    gridWidth,
+    viewerLayout ?? dashboard?.layoutConfig,
+  );
 
   useDashboardWebSocket({
     publishToken,
@@ -70,7 +99,11 @@ export default function PublicDashboardPage() {
     queryFn: () => queryPublicDashboard(publishToken!, queryBody),
     enabled: !!publishToken && !!dashboard,
     staleTime: 0,
-    retry: (count, err) => httpStatus(err) !== 401 && count < 2,
+    retry: (count, err) => {
+      const status = httpStatus(err);
+      if (status != null && status < 500) return false;
+      return count < 2;
+    },
   });
 
   const queryMap = queryMapFromResults(queryResults);
@@ -117,7 +150,7 @@ export default function PublicDashboardPage() {
   }
 
   return (
-    <div ref={containerRef} data-testid="public-dashboard" style={{ padding: 16, ...themeToCssVars(theme) }}>
+    <div data-testid="public-dashboard" style={{ padding: 16, ...themeToCssVars(theme) }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <Typography.Title level={3} style={{ margin: 0 }}>
           {dashboard.name}
@@ -129,8 +162,10 @@ export default function PublicDashboardPage() {
         )}
       </div>
       {queryError && <QueryErrorAlert error={queryErr} />}
-      <DashboardGrid
-        layout={dashboard.layoutConfig}
+      <div ref={canvasRef}>
+      <div style={centerGrid ? { width: gridWidth, maxWidth: '100%', margin: '0 auto' } : undefined}>
+      <DashboardCanvas
+        layout={viewerLayout ?? dashboard.layoutConfig}
         themeConfig={theme}
         charts={dashboard.charts}
         queryMap={queryMap}
@@ -148,6 +183,8 @@ export default function PublicDashboardPage() {
           });
         }}
       />
+      </div>
+      </div>
     </div>
   );
 }

@@ -11,7 +11,6 @@ public class BiRefreshToken {
     @TableId
     private String jti;
     private String userId;
-    private String tenantId;
     private LocalDateTime expiresAt;
     private Boolean revoked;
     private LocalDateTime createdAt;
@@ -32,13 +31,6 @@ public class BiRefreshToken {
         this.userId = userId;
     }
 
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
-    }
 
     public LocalDateTime getExpiresAt() {
         return expiresAt;

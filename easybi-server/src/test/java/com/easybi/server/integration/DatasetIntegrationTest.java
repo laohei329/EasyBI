@@ -47,7 +47,7 @@ class DatasetIntegrationTest {
     void auth() {
         EasyBiUserDetails user = new EasyBiUserDetails(
                 "user-1", "admin", "", List.of("admin"), List.of("role-admin"),
-                List.of("dataset:view"), true, null, true, "default");
+                List.of("dataset:view"), true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
     }

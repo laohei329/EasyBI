@@ -1,5 +1,7 @@
+import type { CSSProperties } from 'react';
 import { Typography } from 'antd';
 import { asKpiConfig } from '../../types/chart';
+import type { KpiStyleConfig } from '../../types/chart';
 import {
   buildKpiComparePeriodLabels,
   readKpiCompareRate,
@@ -25,6 +27,29 @@ function resolveHeaderLabel(chartTitle: string | undefined, measureLabel: string
   return measure && measure !== '数值' ? measure : '指标';
 }
 
+function resolveKpiStyle(style?: KpiStyleConfig) {
+  const template = style?.template ?? 'main-sub-1';
+  const fixedValueFontSize = style?.fixedValueFontSize !== false;
+  const valueFontSize = style?.valueFontSize ?? 32;
+  const padding = style?.padding ?? 10;
+  const align = style?.align ?? 'left';
+  const compareFontSize = style?.compareFontSize ?? 13;
+  const compareColorUp = style?.compareColorUp ?? '#cf1322';
+  const compareColorDown = style?.compareColorDown ?? '#389e0d';
+  const compareColorFlat = style?.compareColorFlat ?? 'rgba(0, 0, 0, 0.45)';
+  return {
+    template,
+    fixedValueFontSize,
+    valueFontSize,
+    padding,
+    align,
+    compareFontSize,
+    compareColorUp,
+    compareColorDown,
+    compareColorFlat,
+  };
+}
+
 export default function KpiChartView({
   chart,
   data,
@@ -47,42 +72,53 @@ export default function KpiChartView({
   const showIntegratedHeader = Boolean(embedded && !showInlineTitle);
   const queryMeta = chartQueryExtra(data, showQueryMeta);
   const valueDisplay = formatKpiValue(val);
-  const compareDisplay =
-    compareRaw != null && !Number.isNaN(compareRaw) ? formatKpiValue(compareRaw) : null;
+  const periodTooltip = periodLabels?.rangeDescription;
+  const {
+    template,
+    fixedValueFontSize,
+    valueFontSize,
+    padding,
+    align,
+    compareFontSize,
+    compareColorUp,
+    compareColorDown,
+    compareColorFlat,
+  } = resolveKpiStyle(kpiConfig?.kpiStyle);
+  const compareTrend =
+    compareRate != null && !Number.isNaN(compareRate)
+      ? compareRate > 0
+        ? 'up'
+        : compareRate < 0
+          ? 'down'
+          : 'flat'
+      : null;
+
+  const compareRateDisplay =
+    compareRate != null && !Number.isNaN(compareRate) ? Math.abs(compareRate).toFixed(1) : null;
+
+  const chartStyle = {
+    '--kpi-padding': `${padding}px`,
+    '--kpi-value-font-size': `${valueFontSize}px`,
+    '--kpi-compare-font-size': `${compareFontSize}px`,
+    '--kpi-compare-color-up': compareColorUp,
+    '--kpi-compare-color-down': compareColorDown,
+    '--kpi-compare-color-flat': compareColorFlat,
+  } as CSSProperties;
 
   const compareNode =
-    compareEnabled && compareRate != null && !Number.isNaN(compareRate) ? (
-      <div className="kpi-chart__compare-block">
-        <div
-          className={`kpi-chart__compare ${
-            compareRate > 0
-              ? 'kpi-chart__compare--up'
-              : compareRate < 0
-                ? 'kpi-chart__compare--down'
-                : 'kpi-chart__compare--neutral'
-          }`}
-        >
-          <span className="kpi-chart__compare-arrow">{compareRate > 0 ? '↑' : compareRate < 0 ? '↓' : '—'}</span>
-          <span>
-            {compareLabel} {Math.abs(compareRate).toFixed(1)}%
+    compareEnabled && compareTrend && compareRateDisplay ? (
+      <div className="kpi-chart__compare-block" title={periodTooltip}>
+        <div className={`kpi-chart__compare kpi-chart__compare--${compareTrend}`}>
+          <span className="kpi-chart__compare-label">{compareLabel}</span>
+          <span className="kpi-chart__compare-arrow">
+            {compareTrend === 'up' ? '↑' : compareTrend === 'down' ? '↓' : '—'}
           </span>
+          <span className="kpi-chart__compare-rate">{compareRateDisplay}%</span>
         </div>
-        {compareDisplay ? (
-          <div className="kpi-chart__compare-detail">
-            上期 {compareDisplay}
-            {periodLabels ? `（${periodLabels.comparePeriodLabel}）` : null}
-          </div>
-        ) : null}
-        {periodLabels ? (
-          <div className="kpi-chart__compare-range">{periodLabels.rangeDescription}</div>
-        ) : null}
       </div>
     ) : compareEnabled ? (
-      <div className="kpi-chart__compare-block">
+      <div className="kpi-chart__compare-block" title={periodTooltip}>
         <div className="kpi-chart__compare kpi-chart__compare--placeholder">{compareLabel}数据暂无</div>
-        {periodLabels ? (
-          <div className="kpi-chart__compare-range">{periodLabels.rangeDescription}</div>
-        ) : null}
       </div>
     ) : null;
 
@@ -95,7 +131,18 @@ export default function KpiChartView({
       loading={!data}
       extra={showIntegratedHeader ? undefined : queryMeta}
     >
-      <div className="kpi-chart">
+      <div
+        className={[
+          'kpi-chart',
+          `kpi-chart--template-${template}`,
+          compareEnabled ? 'kpi-chart--with-compare' : '',
+          fixedValueFontSize ? 'kpi-chart--fixed-value' : '',
+          `kpi-chart--align-${align}`,
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        style={chartStyle}
+      >
         {showIntegratedHeader ? (
           <div
             className={`kpi-chart__header${editable ? ' dashboard-drag-handle' : ''}`}
@@ -105,10 +152,9 @@ export default function KpiChartView({
             {queryMeta ? <span className="kpi-chart__meta">{queryMeta}</span> : null}
           </div>
         ) : null}
-        <div className="kpi-chart__value">{valueDisplay}</div>
-        {compareEnabled && periodLabels && compareRate == null ? (
-          <div className="kpi-chart__current-period">本期 {periodLabels.currentPeriodLabel}</div>
-        ) : null}
+        <div className="kpi-chart__main">
+          <div className="kpi-chart__value">{valueDisplay}</div>
+        </div>
         {compareNode}
       </div>
       {!embedded && showQueryMeta && data ? (

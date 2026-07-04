@@ -1,6 +1,13 @@
 import type { DashboardDesignerState, Snapshot } from './types';
 import { MAX_HISTORY } from './types';
 
+function deepClone<T>(value: T): T {
+  if (typeof structuredClone === 'function') {
+    return structuredClone(value);
+  }
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 export function snapshotOf(
   state: Pick<
     DashboardDesignerState,
@@ -8,11 +15,28 @@ export function snapshotOf(
   >,
 ): Snapshot {
   return {
-    layoutConfig: JSON.parse(JSON.stringify(state.layoutConfig)),
-    charts: JSON.parse(JSON.stringify(state.charts)),
-    themeConfig: JSON.parse(JSON.stringify(state.themeConfig)),
-    globalFilters: JSON.parse(JSON.stringify(state.globalFilters)),
-    linkageFilter: state.linkageFilter ? JSON.parse(JSON.stringify(state.linkageFilter)) : null,
+    layoutConfig: deepClone(state.layoutConfig),
+    charts: deepClone(state.charts),
+    themeConfig: deepClone(state.themeConfig),
+    globalFilters: deepClone(state.globalFilters),
+    linkageFilter: state.linkageFilter ? deepClone(state.linkageFilter) : null,
+  };
+}
+
+/** 布局拖拽类操作：仅克隆 layoutConfig，其余字段复用基线快照引用以降低内存。 */
+export function snapshotLayoutOnly(
+  state: Pick<DashboardDesignerState, 'layoutConfig' | 'charts' | 'themeConfig' | 'globalFilters' | 'linkageFilter'>,
+  baseline: Snapshot | null,
+): Snapshot {
+  if (!baseline) {
+    return snapshotOf(state);
+  }
+  return {
+    layoutConfig: deepClone(state.layoutConfig),
+    charts: baseline.charts,
+    themeConfig: baseline.themeConfig,
+    globalFilters: baseline.globalFilters,
+    linkageFilter: baseline.linkageFilter,
   };
 }
 
@@ -74,7 +98,7 @@ export function pushHistoryBeforeChartEditImpl(
   set({ history: h, historyIndex: i });
 }
 
-export function applySnapshot(state: DashboardDesignerState, snap: Snapshot): Partial<DashboardDesignerState> {
+export function applySnapshot(_state: DashboardDesignerState, snap: Snapshot): Partial<DashboardDesignerState> {
   return {
     layoutConfig: snap.layoutConfig,
     charts: snap.charts,

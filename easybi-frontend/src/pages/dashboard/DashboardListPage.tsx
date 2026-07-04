@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
+  Alert,
   Button,
   Card,
   Collapse,
@@ -21,6 +22,7 @@ import {
   deleteDashboard,
   fetchDashboardTrash,
   fetchDashboards,
+  fetchPublishReadiness,
   publishDashboard,
   purgeDashboard,
   restoreDashboard,
@@ -29,8 +31,6 @@ import {
 } from '../../api/dashboard';
 import { invalidateDashboardListQueries, queryKeys } from '../../api/queryKeys';
 import ResourceAclDrawer from '../../components/ResourceAclDrawer';
-import CategorySelect from '../../components/CategorySelect';
-import { useCategoryNameMap } from '../../hooks/useCategoryNameMap';
 import type {
   DashboardCreateRequest,
   DashboardSummary,
@@ -40,6 +40,8 @@ import type {
 import { PERMISSIONS } from '../../constants/permissions';
 import { axiosErrorMessage } from '../../api/request';
 import { useCanManage } from '../../stores/useAuthStore';
+import { canEditDashboard } from '../../utils/dashboardPermissions';
+import { formatPublishReadinessIssues } from '../../utils/validatePublishReadiness';
 
 export default function DashboardListPage() {
   const navigate = useNavigate();
@@ -49,8 +51,10 @@ export default function DashboardListPage() {
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishTarget, setPublishTarget] = useState<DashboardSummary | null>(null);
   const [publishMode, setPublishMode] = useState<'publish' | 'rotate'>('publish');
+  const [publishDashboardId, setPublishDashboardId] = useState<string | null>(null);
   const [aclOpen, setAclOpen] = useState(false);
   const [aclTarget, setAclTarget] = useState<DashboardSummary | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [form] = Form.useForm<DashboardCreateRequest>();
   const [publishForm] = Form.useForm<{ expiresInDays?: number; requireAuth?: boolean }>();
 
@@ -59,23 +63,41 @@ export default function DashboardListPage() {
     queryFn: fetchDashboards,
   });
 
-  const categoryNames = useCategoryNameMap('dashboard');
-
   const { data: trash = [], isLoading: trashLoading } = useQuery({
     queryKey: queryKeys.dashboardTrash(),
     queryFn: fetchDashboardTrash,
-    enabled: canManage,
+    enabled: trashOpen,
   });
 
   const openPublishModal = (row: DashboardSummary, mode: 'publish' | 'rotate') => {
     setPublishTarget(row);
     setPublishMode(mode);
+    setPublishDashboardId(row.id);
     publishForm.setFieldsValue({
       expiresInDays: undefined,
       requireAuth: row.publishRequireAuth ?? true,
     });
     setPublishOpen(true);
   };
+
+  const publishRequireAuth = Form.useWatch('requireAuth', publishForm);
+
+  const {
+    data: publishReadiness,
+    isError: publishReadinessError,
+    isFetching: publishReadinessLoading,
+  } = useQuery({
+    queryKey: queryKeys.dashboardPublishReadiness(
+      publishDashboardId ?? '',
+      publishRequireAuth,
+    ),
+    queryFn: () => fetchPublishReadiness(publishDashboardId!, publishRequireAuth),
+    enabled: publishOpen && !!publishDashboardId && publishRequireAuth === false,
+  });
+
+  const anonymousPublishIssues = publishRequireAuth === false
+    ? (publishReadiness?.issues ?? [])
+    : [];
 
   const publishMutation = useMutation({
     mutationFn: ({ id, body }: { id: string; body?: PublishRequest }) =>
@@ -176,12 +198,6 @@ export default function DashboardListPage() {
             ),
           },
           { title: '描述', dataIndex: 'description' },
-          {
-            title: '分类',
-            dataIndex: 'categoryId',
-            render: (id: string | null | undefined) =>
-              id ? categoryNames[id] ?? id : '—',
-          },
           { title: '版本', dataIndex: 'version' },
           {
             title: '发布',
@@ -195,26 +211,30 @@ export default function DashboardListPage() {
                 <Button type="text" size="small" onClick={() => navigate(`/dashboards/${row.id}`)}>
                   查看
                 </Button>
-                {canManage && (
+                {canEditDashboard(row) && (
+                  <Button
+                    type="text"
+                    size="small"
+                    onClick={() => navigate(`/dashboards/${row.id}/design`)}
+                  >
+                    设计
+                  </Button>
+                )}
+                {row.canResourceManage && (
+                  <Button
+                    type="text"
+                    size="small"
+                    data-testid={`dashboard-acl-${row.id}`}
+                    onClick={() => {
+                      setAclTarget(row);
+                      setAclOpen(true);
+                    }}
+                  >
+                    授权
+                  </Button>
+                )}
+                {row.canResourceManage && (
                   <>
-                    <Button
-                      type="text"
-                      size="small"
-                      onClick={() => navigate(`/dashboards/${row.id}/design`)}
-                    >
-                      设计
-                    </Button>
-                    <Button
-                      type="text"
-                      size="small"
-                      data-testid={`dashboard-acl-${row.id}`}
-                      onClick={() => {
-                        setAclTarget(row);
-                        setAclOpen(true);
-                      }}
-                    >
-                      授权
-                    </Button>
                     {row.published ? (
                       <>
                         <Button
@@ -268,14 +288,14 @@ export default function DashboardListPage() {
         ]}
       />
 
-      {canManage && (
-        <Collapse
-          style={{ marginTop: 16 }}
-          data-testid="dashboard-trash-panel"
-          items={[
+      <Collapse
+        style={{ marginTop: 16 }}
+        data-testid="dashboard-trash-panel"
+        onChange={(keys) => setTrashOpen(Array.isArray(keys) ? keys.includes('trash') : keys === 'trash')}
+        items={[
             {
               key: 'trash',
-              label: `回收站 (${trash.length})`,
+              label: trashOpen ? `回收站 (${trash.length})` : '回收站',
               children: (
                 <Table
                   size="small"
@@ -296,29 +316,33 @@ export default function DashboardListPage() {
                       title: '操作',
                       render: (_: unknown, row: DashboardTrashSummary) => (
                         <Space>
-                          <Button
-                            type="link"
-                            size="small"
-                            data-testid={`dashboard-restore-${row.id}`}
-                            loading={restoreMutation.isPending}
-                            onClick={() => restoreMutation.mutate(row.id)}
-                          >
-                            恢复
-                          </Button>
-                            <Popconfirm
-                            title="彻底删除后无法恢复，确认？"
-                            onConfirm={() => purgeMutation.mutate(row.id)}
-                          >
-                            <Button
-                              type="link"
-                              size="small"
-                              danger
-                              data-testid={`dashboard-purge-${row.id}`}
-                              loading={purgeMutation.isPending}
-                            >
-                              彻底删除
-                            </Button>
-                          </Popconfirm>
+                          {row.canResourceManage && (
+                            <>
+                              <Button
+                                type="link"
+                                size="small"
+                                data-testid={`dashboard-restore-${row.id}`}
+                                loading={restoreMutation.isPending}
+                                onClick={() => restoreMutation.mutate(row.id)}
+                              >
+                                恢复
+                              </Button>
+                              <Popconfirm
+                                title="彻底删除后无法恢复，确认？"
+                                onConfirm={() => purgeMutation.mutate(row.id)}
+                              >
+                                <Button
+                                  type="link"
+                                  size="small"
+                                  danger
+                                  data-testid={`dashboard-purge-${row.id}`}
+                                  loading={purgeMutation.isPending}
+                                >
+                                  彻底删除
+                                </Button>
+                              </Popconfirm>
+                            </>
+                          )}
                         </Space>
                       ),
                     },
@@ -328,11 +352,10 @@ export default function DashboardListPage() {
             },
           ]}
         />
-      )}
 
       <Modal
         title="新建仪表盘"
-        open={createOpen}
+        open={createOpen && canManage}
         onCancel={() => setCreateOpen(false)}
         onOk={() => form.submit()}
         okButtonProps={{ 'data-testid': 'dashboard-create-ok' }}
@@ -345,18 +368,23 @@ export default function DashboardListPage() {
           <Form.Item name="description" label="描述">
             <Input.TextArea rows={2} />
           </Form.Item>
-          <Form.Item name="categoryId" label="分类">
-            <CategorySelect categoryType="dashboard" />
-          </Form.Item>
         </Form>
       </Modal>
 
       <Modal
         title={publishMode === 'rotate' ? '轮换公开链接' : '发布仪表盘'}
-        open={publishOpen}
-        onCancel={() => setPublishOpen(false)}
+        open={publishOpen && !!publishTarget?.canResourceManage}
+        onCancel={() => {
+          setPublishOpen(false);
+          setPublishDashboardId(null);
+        }}
         onOk={() => publishForm.submit()}
-        okButtonProps={{ 'data-testid': 'dashboard-publish-ok' }}
+        okButtonProps={{
+          'data-testid': 'dashboard-publish-ok',
+          disabled:
+            anonymousPublishIssues.length > 0
+            || (publishRequireAuth === false && publishReadinessLoading),
+        }}
         confirmLoading={publishMutation.isPending}
         destroyOnHidden
       >
@@ -365,8 +393,15 @@ export default function DashboardListPage() {
           layout="vertical"
           onFinish={(values) => {
             if (!publishTarget) return;
+            const requireAuth = values.requireAuth ?? true;
+            if (!requireAuth && anonymousPublishIssues.length) {
+              message.error(
+                `无法匿名发布：${formatPublishReadinessIssues(anonymousPublishIssues)}`,
+              );
+              return;
+            }
             const body: PublishRequest = {
-              requireAuth: values.requireAuth ?? true,
+              requireAuth,
             };
             if (values.expiresInDays != null && values.expiresInDays > 0) {
               body.expiresInDays = values.expiresInDays;
@@ -383,7 +418,7 @@ export default function DashboardListPage() {
             name="requireAuth"
             label="访问方式"
             valuePropName="checked"
-            tooltip="关闭=匿名只读（图表所用数据集须勾选 publish_safe）；开启=访客须登录且受行级权限约束。"
+            tooltip="关闭=匿名只读（图表类型须为聚合类且数据集须勾选 publish_safe；表格/透视表不支持）；开启=访客须登录且受行级权限约束。"
           >
             <Switch
               data-testid="dashboard-publish-require-auth"
@@ -391,6 +426,24 @@ export default function DashboardListPage() {
               unCheckedChildren="匿名公开"
             />
           </Form.Item>
+          {publishReadinessError && publishRequireAuth === false && (
+            <Alert
+              type="error"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="无法校验发布条件"
+              description={axiosErrorMessage(publishReadinessError)}
+            />
+          )}
+          {anonymousPublishIssues.length > 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="匿名公开校验未通过"
+              description={formatPublishReadinessIssues(anonymousPublishIssues)}
+            />
+          )}
           <Form.Item name="expiresInDays" label="有效天数（可选）">
             <InputNumber min={1} max={3650} placeholder="留空 = 永不过期" style={{ width: '100%' }} />
           </Form.Item>
@@ -399,7 +452,7 @@ export default function DashboardListPage() {
 
       {aclTarget && (
         <ResourceAclDrawer
-          open={aclOpen}
+          open={aclOpen && (aclTarget.canResourceManage ?? false)}
           onClose={() => {
             setAclOpen(false);
             setAclTarget(null);
@@ -407,6 +460,7 @@ export default function DashboardListPage() {
           resourceType="dashboard"
           resourceId={aclTarget.id}
           resourceLabel={aclTarget.name}
+          resourceCanResourceManage={aclTarget.canResourceManage ?? false}
         />
       )}
     </Card>

@@ -25,11 +25,10 @@ class QueryAuditServiceTest {
     @Test
     void logQuery_truncatesLongSql() {
         String longSql = "SELECT ".repeat(2000);
-        queryAuditService.logQuery("tenant-a", "user-1", "c1", "ds1", longSql, 120, 5, false, null);
+        queryAuditService.logQuery("user-1", "c1", "ds1", longSql, 120, 5, false, null);
         ArgumentCaptor<BiQueryLog> captor = ArgumentCaptor.forClass(BiQueryLog.class);
         verify(queryLogMapper).insert(captor.capture());
         BiQueryLog saved = captor.getValue();
-        assertEquals("tenant-a", saved.getTenantId());
         assertEquals("user-1", saved.getUserId());
         assertEquals("c1", saved.getChartId());
         assertEquals("ds1", saved.getDatasetId());
@@ -41,7 +40,7 @@ class QueryAuditServiceTest {
 
     @Test
     void logQuery_recordsCacheHitWithoutSql() {
-        queryAuditService.logQuery("default", "admin", "c1", "ds1", null, 0, 10, true, null);
+        queryAuditService.logQuery("admin", "c1", "ds1", null, 0, 10, true, null);
         ArgumentCaptor<BiQueryLog> captor = ArgumentCaptor.forClass(BiQueryLog.class);
         verify(queryLogMapper).insert(captor.capture());
         assertEquals(true, captor.getValue().getCacheHit());
@@ -50,7 +49,7 @@ class QueryAuditServiceTest {
 
     @Test
     void logQuery_recordsErrorMessage() {
-        queryAuditService.logQuery("default", "admin", "c1", "ds1", null, 0, 0, false, "Dataset not found");
+        queryAuditService.logQuery("admin", "c1", "ds1", null, 0, 0, false, "Dataset not found");
         ArgumentCaptor<BiQueryLog> captor = ArgumentCaptor.forClass(BiQueryLog.class);
         verify(queryLogMapper).insert(captor.capture());
         assertEquals("Dataset not found", captor.getValue().getErrorMessage());
@@ -58,7 +57,7 @@ class QueryAuditServiceTest {
 
     @Test
     void logQuery_recordsTruncationFields() {
-        queryAuditService.logQuery("default", "admin", "c1", "ds1", "SELECT 1", 80, 1000, false, null, 1000, true);
+        queryAuditService.logQuery("admin", "c1", "ds1", "SELECT 1", 80, 1000, false, null, 1000, true);
         ArgumentCaptor<BiQueryLog> captor = ArgumentCaptor.forClass(BiQueryLog.class);
         verify(queryLogMapper).insert(captor.capture());
         BiQueryLog saved = captor.getValue();

@@ -27,19 +27,21 @@ export default function DragCard({
   /** 为 true 时不包 dashboard-widget-inner，由子组件自行划分拖拽区与交互区 */
   bareInner,
   className,
+  suppressClickSelect,
 }: {
   widgetId: string;
   title?: ReactNode;
   border?: string;
   themeConfig?: DashboardThemeConfig;
   editable?: boolean;
-  onSelect?: (id: string) => void;
+  onSelect?: (id: string, options?: { additive?: boolean }) => void;
   onOpenConfig?: (id: string) => void;
   children: ReactNode;
   headerStyles?: React.ComponentProps<typeof Card>['styles'];
   bodyStyle?: CSSProperties;
   bareInner?: boolean;
   className?: string;
+  suppressClickSelect?: boolean;
 }) {
   const blankTitle = isBlankTitle(title);
   const showEditDragHeader = editable && !bareInner;
@@ -64,7 +66,9 @@ export default function DragCard({
       style={{ height: '100%', width: '100%' }}
       onClick={(e) => {
         e.stopPropagation();
-        onSelect?.(widgetId);
+        if (!suppressClickSelect) {
+          onSelect?.(widgetId, { additive: e.ctrlKey || e.metaKey });
+        }
       }}
       onDoubleClick={(e) => {
         e.stopPropagation();

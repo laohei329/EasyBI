@@ -2,7 +2,6 @@ package com.easybi.server.service;
 
 import com.easybi.server.entity.BiAuditLog;
 import com.easybi.server.mapper.BiAuditLogMapper;
-import com.easybi.server.security.UserContextService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -13,29 +12,24 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class OperationAuditServiceTest {
 
     @Mock
     BiAuditLogMapper auditLogMapper;
-    @Mock
-    UserContextService userContextService;
 
     @InjectMocks
     OperationAuditService operationAuditService;
 
     @Test
     void logOperation_writesAuditEntry() {
-        when(userContextService.currentTenantId()).thenReturn("default");
         operationAuditService.logOperation(
                 "dashboard.save",
                 "dashboard",
                 "dash-1",
                 "{\"version\":2}",
                 true,
-                null,
                 null,
                 "user-1",
                 "192.168.1.1",
@@ -61,7 +55,6 @@ class OperationAuditServiceTest {
                 null,
                 false,
                 "Invalid username or password",
-                "default",
                 null,
                 "10.0.0.1",
                 null);

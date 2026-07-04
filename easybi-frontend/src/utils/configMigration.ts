@@ -8,7 +8,8 @@ export function normalizeDashboardDetail(d: DashboardDetail): DashboardDetail {
   const layoutConfig = migrateLayoutConfig(
     syncLayoutWidgets(d.layoutConfig ?? defaultLayout(), charts),
   );
-  return { ...d, charts, layoutConfig };
+  const canEdit = d.canEdit ?? d.canManage;
+  return { ...d, charts, layoutConfig, canEdit };
 }
 
 /** 保存前强制规范化 payload */

@@ -39,7 +39,7 @@ export default function DrillBreadcrumb({ chartId, chartTitle, stack, onPop, onC
   ];
 
   return (
-    <div style={{ marginBottom: 4, fontSize: 12 }}>
+    <div className="dashboard-drill-interactive" style={{ marginBottom: 4, fontSize: 12 }}>
       <Breadcrumb items={items} />
       <span style={{ color: '#888', marginLeft: 8 }}>{formatDrillBreadcrumb(stack)}</span>
     </div>

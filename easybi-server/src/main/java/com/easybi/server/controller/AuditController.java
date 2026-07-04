@@ -5,7 +5,7 @@ import com.easybi.common.result.PageResult;
 import com.easybi.common.result.R;
 import com.easybi.server.dto.QueryAuditEntry;
 import com.easybi.server.dto.OperationAuditEntry;
-import com.easybi.server.security.PermissionChecker;
+import com.easybi.server.security.RequirePermission;
 import com.easybi.server.service.OperationAuditQueryService;
 import com.easybi.server.service.QueryAuditQueryService;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -18,18 +18,16 @@ import java.time.LocalDateTime;
 
 @RestController
 @RequestMapping("/api/v1/audit")
+@RequirePermission(Permissions.AUDIT_VIEW)
 public class AuditController {
 
     private final OperationAuditQueryService operationAuditQueryService;
     private final QueryAuditQueryService queryAuditQueryService;
-    private final PermissionChecker permissionChecker;
 
     public AuditController(OperationAuditQueryService operationAuditQueryService,
-                           QueryAuditQueryService queryAuditQueryService,
-                           PermissionChecker permissionChecker) {
+                           QueryAuditQueryService queryAuditQueryService) {
         this.operationAuditQueryService = operationAuditQueryService;
         this.queryAuditQueryService = queryAuditQueryService;
-        this.permissionChecker = permissionChecker;
     }
 
     @GetMapping("/operations")
@@ -42,7 +40,6 @@ public class AuditController {
             @RequestParam(required = false) Boolean success,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
-        permissionChecker.requirePermission(Permissions.AUDIT_VIEW);
         return R.ok(operationAuditQueryService.listOperations(
                 page, size, action, userId, resourceType, success, from, to));
     }
@@ -57,7 +54,6 @@ public class AuditController {
             @RequestParam(required = false) Boolean failedOnly,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
-        permissionChecker.requirePermission(Permissions.AUDIT_VIEW);
         return R.ok(queryAuditQueryService.listQueries(
                 page, size, userId, chartId, datasetId, failedOnly, from, to));
     }

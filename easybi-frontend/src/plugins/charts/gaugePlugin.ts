@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import type { EChartsOption } from 'echarts';
 import EChartsChartView from './EChartsChartView';
 import type { ChartPlugin } from './types';
-import type { ChartQueryResult, ChartType, ChartConfig, GaugeChartConfig } from '../../types/chart';
+import type { ChartQueryResult, GaugeChartConfig } from '../../types/chart';
 import { applyEchartsStyle } from '../../utils/chartStyle';
 
 function readValue(data: ChartQueryResult): number {

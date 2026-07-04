@@ -35,12 +35,9 @@ class QueryAuditQueryServiceTest {
     QueryAuditQueryService queryService;
 
     @Test
-    void listQueries_filtersByTenantAndMapsUsername() {
-        when(userContextService.currentTenantId()).thenReturn("default");
-
+    void listQueries_filtersScopedAndMapsUsername() {
         BiQueryLog row = new BiQueryLog();
         row.setId("log-1");
-        row.setTenantId("default");
         row.setUserId("user-admin");
         row.setChartId("chart-1");
         row.setDatasetId("ds-1");
@@ -70,11 +67,8 @@ class QueryAuditQueryServiceTest {
 
     @Test
     void listQueries_publicUserLabel() {
-        when(userContextService.currentTenantId()).thenReturn("default");
-
         BiQueryLog row = new BiQueryLog();
         row.setId("log-2");
-        row.setTenantId("default");
         row.setUserId("__public__");
         row.setChartId("chart-1");
         row.setCreatedAt(LocalDateTime.now());

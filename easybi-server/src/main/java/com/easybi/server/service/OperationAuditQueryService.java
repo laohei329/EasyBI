@@ -19,7 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** 操作审计查询（P4-203，租户内只读）。 */
+/** 操作审计查询（P4-203，只读）。 */
 @Service
 public class OperationAuditQueryService {
 
@@ -47,10 +47,7 @@ public class OperationAuditQueryService {
                                                           LocalDateTime to) {
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
-        String tenantId = userContextService.currentTenantId();
-
         LambdaQueryWrapper<BiAuditLog> wrapper = new LambdaQueryWrapper<BiAuditLog>()
-                .eq(BiAuditLog::getTenantId, tenantId)
                 .orderByDesc(BiAuditLog::getCreatedAt);
         if (action != null && !action.isBlank()) {
             wrapper.eq(BiAuditLog::getAction, action.trim());

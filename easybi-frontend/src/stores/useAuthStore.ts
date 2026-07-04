@@ -11,11 +11,10 @@ import {
 } from '../api/auth';
 import { userStorage } from '../api/request';
 import type { AuthSessionResponse } from '../types/api';
-import { PERMISSIONS } from '../constants/permissions';
-import { tenantStorage } from '../api/request';
+import { parsePermissions, isPermission, type Permission } from '../constants/permissions';
 
-export type AuthUser = Pick<AuthSessionResponse, 'username' | 'displayName' | 'roles' | 'tenantId'> & {
-  permissions: string[];
+export type AuthUser = Pick<AuthSessionResponse, 'username' | 'displayName' | 'roles'> & {
+  permissions: Permission[];
 };
 
 interface AuthState {
@@ -30,6 +29,8 @@ interface AuthState {
   tryRefresh: () => Promise<boolean>;
   /** 从 /auth/session 拉取最新角色/权限（服务端 DB 实时解析）。 */
   syncSession: () => Promise<void>;
+  /** 403 等场景强制刷新权限，忽略 TTL。 */
+  forceSyncSession: () => Promise<void>;
 }
 
 function userFromSession(data: AuthSessionResponse): AuthUser {
@@ -37,20 +38,47 @@ function userFromSession(data: AuthSessionResponse): AuthUser {
     username: data.username,
     displayName: data.displayName,
     roles: data.roles,
-    tenantId: data.tenantId ?? 'default',
-    permissions: data.permissions ?? [],
+    permissions: parsePermissions(data.permissions),
   };
 }
 
 function applyLoginData(set: (partial: Partial<AuthState>) => void, data: AuthSessionResponse) {
   const user = userFromSession(data);
   userStorage.set(user);
-  tenantStorage.set(user.tenantId ?? 'default');
+  lastSyncSessionAt = Date.now();
   set({
     isAuthenticated: true,
     user,
     mustChangePassword: data.mustChangePassword === true,
   });
+}
+
+let hydratePromise: Promise<void> | null = null;
+let syncSessionPromise: Promise<void> | null = null;
+let lastSyncSessionAt = 0;
+
+/** 路由切换时 syncSession 的最小间隔（毫秒）。 */
+export const SYNC_SESSION_TTL_MS = 60_000;
+
+function clearLoggedOut(set: (partial: Partial<AuthState>) => void) {
+  userStorage.clear();
+  lastSyncSessionAt = 0;
+  set({ isAuthenticated: false, user: null, mustChangePassword: false });
+}
+
+/** 网络异常时返回 null，避免 hydrate/syncSession 因 transient 错误卡死或误登出。 */
+async function safeFetchSession(): Promise<AuthSessionResponse | null> {
+  try {
+    return await fetchSession();
+  } catch {
+    return null;
+  }
+}
+
+/** 测试用：重置 syncSession 节流时钟。 */
+export function resetSyncSessionThrottleForTest() {
+  lastSyncSessionAt = 0;
+  syncSessionPromise = null;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -74,70 +102,90 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   logout: () => {
     void logoutApi();
     userStorage.clear();
-    tenantStorage.clear();
+    lastSyncSessionAt = 0;
     set({ isAuthenticated: false, user: null, mustChangePassword: false });
   },
 
   hydrate: async () => {
-    const session = await fetchSession();
-    if (session) {
-      applyLoginData(set, session);
-      return;
-    }
-    const refreshed = await get().tryRefresh();
-    if (!refreshed) {
-      userStorage.clear();
-      set({ isAuthenticated: false, user: null, mustChangePassword: false });
-    }
+    if (hydratePromise) return hydratePromise;
+    hydratePromise = (async () => {
+      const session = await safeFetchSession();
+      if (session) {
+        applyLoginData(set, session);
+        return;
+      }
+      const refreshed = await get().tryRefresh();
+      if (refreshed) return;
+      clearLoggedOut(set);
+    })().finally(() => {
+      hydratePromise = null;
+    });
+    return hydratePromise;
   },
 
   tryRefresh: async () => {
     try {
       const data = await refreshApi();
+      if (!data) return false;
       applyLoginData(set, data);
       return true;
     } catch {
-      get().logout();
       return false;
     }
   },
 
   syncSession: async () => {
     if (!get().isAuthenticated) return;
-    const session = await fetchSession();
+    const now = Date.now();
+    if (now - lastSyncSessionAt < SYNC_SESSION_TTL_MS) return;
+    await runSyncSession(get, set);
+  },
+
+  forceSyncSession: async () => {
+    if (!get().isAuthenticated) return;
+    lastSyncSessionAt = 0;
+    await runSyncSession(get, set);
+  },
+}));
+
+async function runSyncSession(
+  get: () => AuthState,
+  set: (partial: Partial<AuthState>) => void,
+) {
+  if (syncSessionPromise) return syncSessionPromise;
+  syncSessionPromise = (async () => {
+    const session = await safeFetchSession();
     if (session) {
       applyLoginData(set, session);
       return;
     }
     const refreshed = await get().tryRefresh();
-    if (!refreshed) {
-      get().logout();
+    if (!refreshed && get().isAuthenticated) {
+      clearLoggedOut(set);
     }
-  },
-}));
+  })().finally(() => {
+    syncSessionPromise = null;
+  });
+  return syncSessionPromise;
+}
 
 /** 是否具备指定权限（与后端 PermissionChecker 对齐，含 manage→view 隐含）。 */
-export function hasPermission(user: AuthUser | null, permission: string): boolean {
+export function hasPermission(user: AuthUser | null, permission: Permission): boolean {
   const permissions = user?.permissions;
   if (!permissions?.length) return false;
   if (permissions.includes(permission)) return true;
   const colon = permission.indexOf(':');
   if (colon > 0 && permission.endsWith(':view')) {
-    return permissions.includes(`${permission.slice(0, colon)}:manage`);
+    const managePerm = `${permission.slice(0, colon)}:manage`;
+    if (isPermission(managePerm) && permissions.includes(managePerm)) {
+      return true;
+    }
   }
   return false;
 }
 
-/** 是否可管理任一资源类型（分类页 / 菜单对齐）。 */
-export function canManageAnyResource(user: AuthUser | null): boolean {
-  return hasPermission(user, PERMISSIONS.DATASOURCE_MANAGE)
-    || hasPermission(user, PERMISSIONS.DATASET_MANAGE)
-    || hasPermission(user, PERMISSIONS.DASHBOARD_MANAGE)
-    || hasPermission(user, PERMISSIONS.PLATFORM_MANAGE);
-}
-
 /** 当前用户是否具备 manage 权限（列表页按钮显隐）。 */
-export function useCanManage(permission: string): boolean {
+export function useCanManage(permission: Permission): boolean {
   const user = useAuthStore((s) => s.user);
   return hasPermission(user, permission);
 }

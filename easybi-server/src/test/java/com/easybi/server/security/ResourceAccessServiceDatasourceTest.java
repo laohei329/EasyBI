@@ -30,24 +30,23 @@ class ResourceAccessServiceDatasourceTest {
     @Mock
     UserContextService userContextService;
     @Mock
-    TenantGuard tenantGuard;
+    ResourceGuard resourceGuard;
 
     @InjectMocks
     ResourceAccessService resourceAccessService;
 
     @BeforeEach
     void viewerWithExplicitAllow() {
-        when(userContextService.currentTenantId()).thenReturn("tenant-a");
         EasyBiUserDetails viewer = new EasyBiUserDetails(
                 "user-v", "viewer", "",
                 List.of("viewer"), List.of("tenant-a-role-viewer"),
                 List.of("datasource:view"),
-                true, null, false, "tenant-a");
+                true, null, false);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(viewer, null, viewer.getAuthorities()));
         BiDataSource source = new BiDataSource();
         source.setId("src-1");
-        when(tenantGuard.requireDataSource("src-1", "tenant-a")).thenReturn(source);
+        when(resourceGuard.requireDataSource("src-1")).thenReturn(source);
     }
 
     @Test

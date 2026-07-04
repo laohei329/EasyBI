@@ -19,6 +19,7 @@ export function renderChartGridWidget(ctx: GridWidgetRenderContext) {
           themeConfig={ctx.themeConfig}
           editable={ctx.editable}
           onSelect={ctx.onSelectWidget}
+        suppressClickSelect={ctx.suppressClickSelect}
           onOpenConfig={ctx.onOpenWidgetConfig}
         >
           <Typography.Text type="secondary">未绑定图表</Typography.Text>
@@ -46,30 +47,58 @@ export function renderChartGridWidget(ctx: GridWidgetRenderContext) {
         bareInner={isKpi}
         className={isKpi ? 'dashboard-kpi-widget' : undefined}
         onSelect={ctx.onSelectWidget}
+        suppressClickSelect={ctx.suppressClickSelect}
         onOpenConfig={ctx.onOpenWidgetConfig}
         headerStyles={isKpi ? undefined : cardHeaderStyle(chart.config.style?.titleAlign)}
-        bodyStyle={isKpi ? { padding: '10px 12px' } : undefined}
+        bodyStyle={isKpi ? { padding: 0, display: 'flex', flexDirection: 'column', minHeight: 0 } : undefined}
       >
-        <DrillBreadcrumb
-          chartId={chart.id}
-          chartTitle={chart.title}
-          stack={ctx.drillStacks[chart.id] ?? []}
-          onPop={(cid, depth) => ctx.onDrillPop?.(cid, depth)}
-          onClear={(cid) => ctx.onDrillClear?.(cid)}
-        />
-        <div className="dashboard-widget-chart-area">
-          <ChartWidget
-            key={`${chart.id}-${chart.chartType}`}
-            chart={chart}
-            embedded
-            showQueryMeta={ctx.editable}
-            editable={ctx.editable}
-            data={ctx.queryMap?.get(chart.id)}
-            queryPending={ctx.queryPending}
-            drillStack={ctx.drillStacks[chart.id] ?? []}
-            onSliceClick={(fieldName, value) => ctx.onChartSliceClick?.(chart.id, fieldName, value)}
-          />
-        </div>
+        {isKpi ? (
+          <div className="dashboard-widget-inner">
+            <DrillBreadcrumb
+              chartId={chart.id}
+              chartTitle={chart.title}
+              stack={ctx.drillStacks[chart.id] ?? []}
+              onPop={(cid, depth) => ctx.onDrillPop?.(cid, depth)}
+              onClear={(cid) => ctx.onDrillClear?.(cid)}
+            />
+            <div className="dashboard-widget-chart-area">
+              <ChartWidget
+                key={`${chart.id}-${chart.chartType}`}
+                chart={chart}
+                embedded
+                showQueryMeta={ctx.editable}
+                editable={ctx.editable}
+                data={ctx.queryMap?.get(chart.id)}
+                queryPending={ctx.queryPending}
+                drillStack={ctx.drillStacks[chart.id] ?? []}
+                onSliceClick={(fieldName, value) => ctx.onChartSliceClick?.(chart.id, fieldName, value)}
+              />
+            </div>
+          </div>
+        ) : (
+          <>
+            <DrillBreadcrumb
+              chartId={chart.id}
+              chartTitle={chart.title}
+              stack={ctx.drillStacks[chart.id] ?? []}
+              onPop={(cid, depth) => ctx.onDrillPop?.(cid, depth)}
+              onClear={(cid) => ctx.onDrillClear?.(cid)}
+            />
+            <div className="dashboard-widget-chart-area dashboard-chart-interactive">
+              <ChartWidget
+                key={`${chart.id}-${chart.chartType}`}
+                chart={chart}
+                embedded
+                showQueryMeta={ctx.editable}
+                editable={ctx.editable}
+                data={ctx.queryMap?.get(chart.id)}
+                queryPending={ctx.queryPending}
+                drillStack={ctx.drillStacks[chart.id] ?? []}
+                onSliceClick={(fieldName, value) => ctx.onChartSliceClick?.(chart.id, fieldName, value)}
+              />
+            </div>
+          </>
+        )}
       </DragCard>
     </div>
   );

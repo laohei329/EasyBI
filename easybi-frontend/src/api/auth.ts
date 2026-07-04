@@ -5,14 +5,11 @@ import request, { axiosErrorMessage, unwrap } from './request';
 import type { AuthSessionResponse } from '../types/api';
 
 export async function fetchSession(): Promise<AuthSessionResponse | null> {
-  try {
-    const res = await request.get<{ code: number; message: string; data: AuthSessionResponse }>(
-      '/auth/session',
-    );
-    return unwrap(res);
-  } catch {
-    return null;
-  }
+  const res = await request.get<{ code: number; message: string; data: AuthSessionResponse | null }>(
+    '/auth/session',
+  );
+  if (res.data.code !== 0) return null;
+  return res.data.data ?? null;
 }
 
 export async function login(username: string, password: string): Promise<AuthSessionResponse> {
@@ -27,11 +24,12 @@ export async function login(username: string, password: string): Promise<AuthSes
   }
 }
 
-export async function refresh(): Promise<AuthSessionResponse> {
-  const res = await request.post<{ code: number; message: string; data: AuthSessionResponse }>(
+export async function refresh(): Promise<AuthSessionResponse | null> {
+  const res = await request.post<{ code: number; message: string; data: AuthSessionResponse | null }>(
     '/auth/refresh',
   );
-  return unwrap(res);
+  if (res.data.code !== 0) return null;
+  return res.data.data ?? null;
 }
 
 export async function changePassword(

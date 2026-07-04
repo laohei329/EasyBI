@@ -17,7 +17,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Redis L2 查询结果缓存（带 tenant/dataset 索引，避免全量 SCAN 失效）。
+ * Redis L2 查询结果缓存（带 dataset 索引，避免全量 SCAN 失效）。
  */
 public class RedisQueryCache implements QueryCache {
 
@@ -25,7 +25,7 @@ public class RedisQueryCache implements QueryCache {
     private static final int UNLINK_BATCH = 500;
     private static final String INDEX_PREFIX = "easybi:query:index:";
     private static final Pattern KEY_PATTERN =
-            Pattern.compile("^easybi:query:tenant:([^:]+):ds:([^:]+):");
+            Pattern.compile("^easybi:query:ds:([^:]+):");
 
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
@@ -78,18 +78,11 @@ public class RedisQueryCache implements QueryCache {
         if (!matcher.find()) {
             return;
         }
-        String tenantId = matcher.group(1);
-        String datasetId = matcher.group(2);
+        String datasetId = matcher.group(1);
         Duration ttl = Duration.ofSeconds(Math.max(ttlSeconds + 60, ttlSeconds));
-        String tenantIndex = tenantIndexKey(tenantId);
-        String datasetIndex = datasetIndexKey(tenantId, datasetId);
-        String metaKey = tenantDatasetIndexesMetaKey(tenantId);
-        redis.opsForSet().add(tenantIndex, key);
-        redis.expire(tenantIndex, ttl);
+        String datasetIndex = datasetIndexKey(datasetId);
         redis.opsForSet().add(datasetIndex, key);
         redis.expire(datasetIndex, ttl);
-        redis.opsForSet().add(metaKey, datasetIndex);
-        redis.expire(metaKey, ttl);
     }
 
     private boolean evictByIndex(String prefix) {
@@ -104,77 +97,32 @@ public class RedisQueryCache implements QueryCache {
         }
         unlinkInBatches(new ArrayList<>(keys));
         redis.delete(indexKey);
-        if (prefix.equals(CacheKeyGenerator.tenantPrefix(extractTenantId(prefix)))) {
-            String tenantId = extractTenantId(prefix);
-            if (tenantId != null) {
-                String metaKey = tenantDatasetIndexesMetaKey(tenantId);
-                Set<String> datasetIndexes = redis.opsForSet().members(metaKey);
-                if (datasetIndexes != null && !datasetIndexes.isEmpty()) {
-                    redis.delete(datasetIndexes);
-                }
-                redis.delete(metaKey);
-            }
-        }
         return true;
     }
 
     private String resolveIndexKey(String prefix) {
         String normalized = prefix.endsWith("*") ? prefix.substring(0, prefix.length() - 1) : prefix;
-        if (!normalized.startsWith("easybi:query:tenant:")) {
+        if (normalized.equals(CacheKeyGenerator.queryPrefix().substring(0, CacheKeyGenerator.queryPrefix().length() - 1))
+                || normalized.equals(CacheKeyGenerator.queryPrefix().replace(":", ""))) {
             return null;
         }
-        String afterTenant = normalized.substring("easybi:query:tenant:".length());
-        int dsIdx = afterTenant.indexOf(":ds:");
-        if (dsIdx < 0) {
-            String tenantId = stripTenantSegment(afterTenant);
-            if (tenantId == null || tenantId.isBlank()) {
-                return null;
-            }
-            return tenantIndexKey(tenantId);
-        }
-        String tenantId = afterTenant.substring(0, dsIdx);
-        String rest = afterTenant.substring(dsIdx + ":ds:".length());
-        if (tenantId.isBlank() || rest.isBlank()) {
+        if (!normalized.startsWith("easybi:query:ds:")) {
             return null;
         }
-        int colon = rest.indexOf(':');
-        String datasetId = colon >= 0 ? rest.substring(0, colon) : rest;
+        String afterDs = normalized.substring("easybi:query:ds:".length());
+        if (afterDs.isBlank()) {
+            return null;
+        }
+        int colon = afterDs.indexOf(':');
+        String datasetId = colon >= 0 ? afterDs.substring(0, colon) : afterDs;
         if (datasetId.isBlank()) {
             return null;
         }
-        return datasetIndexKey(tenantId, datasetId);
+        return datasetIndexKey(datasetId);
     }
 
-    private static String extractTenantId(String tenantPrefix) {
-        String p = tenantPrefix.endsWith("*")
-                ? tenantPrefix.substring(0, tenantPrefix.length() - 1)
-                : tenantPrefix;
-        if (!p.startsWith("easybi:query:tenant:")) {
-            return null;
-        }
-        return stripTenantSegment(p.substring("easybi:query:tenant:".length()));
-    }
-
-    private static String stripTenantSegment(String segment) {
-        if (segment == null || segment.isBlank()) {
-            return null;
-        }
-        return segment.endsWith(":")
-                ? segment.substring(0, segment.length() - 1)
-                : segment;
-    }
-
-    private static String tenantIndexKey(String tenantId) {
-        return INDEX_PREFIX + "tenant:" + tenantId;
-    }
-
-    /** 租户下各 dataset 索引 SET 的注册表（避免 tenant 失效时使用 KEYS）。 */
-    private static String tenantDatasetIndexesMetaKey(String tenantId) {
-        return INDEX_PREFIX + "tenant:" + tenantId + ":ds-indexes";
-    }
-
-    private static String datasetIndexKey(String tenantId, String datasetId) {
-        return INDEX_PREFIX + "tenant:" + tenantId + ":ds:" + datasetId;
+    private static String datasetIndexKey(String datasetId) {
+        return INDEX_PREFIX + "ds:" + datasetId;
     }
 
     private void evictByScan(String prefix) {

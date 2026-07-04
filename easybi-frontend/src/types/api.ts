@@ -1,6 +1,8 @@
 /**
  * 与后端 R<T> 统一响应体对齐的 API 类型定义。
  */
+import type { Permission } from '../constants/permissions';
+
 export interface ApiResponse<T> {
   code: number;
   message: string;
@@ -13,9 +15,8 @@ export interface AuthSessionResponse {
   expiresInSeconds: number;
   username: string;
   displayName: string;
-  tenantId?: string;
   roles: string[];
-  permissions?: string[];
+  permissions?: Permission[];
   warnings?: string[];
   mustChangePassword?: boolean;
 }

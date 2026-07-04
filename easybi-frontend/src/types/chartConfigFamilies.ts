@@ -13,6 +13,7 @@ import type {
   FormatRule,
   GaugeStyleConfig,
   KpiCompareConfig,
+  KpiStyleConfig,
   MarkLineConfig,
   PivotTotalsConfig,
   ProgressStyleConfig,
@@ -147,6 +148,7 @@ export interface ProgressChartConfig extends MetricOnlyChartConfig {
 
 export interface KpiChartConfig extends MetricOnlyChartConfig {
   chartType: 'kpi';
+  kpiStyle?: KpiStyleConfig;
   kpiCompare?: KpiCompareConfig;
 }
 
@@ -168,7 +170,7 @@ export interface TableChartConfig extends ChartConfigShared {
   formatRules?: FormatRule[];
 }
 
-/** 交叉表 */
+/** 透视表 */
 export interface PivotChartConfig extends ChartConfigShared {
   chartType: 'pivot';
   rows: ChartDimensionField[];
@@ -226,7 +228,7 @@ export function isChartType<T extends ChartType>(
 /** 在已知 chartType 时将宽配置断言为收窄类型（调用方需保证 chartType 一致） */
 export function chartConfigFor<T extends ChartType>(
   config: ChartConfig,
-  chartType: T,
+  _chartType: T,
 ): ChartConfigFor<T> {
   return config as ChartConfigFor<T>;
 }
@@ -367,7 +369,10 @@ export function pruneForeignChartFields(config: ChartConfig): ChartConfig {
   if (type !== 'pie') delete next.pieStyle;
   if (type !== 'gauge') delete next.gauge;
   if (type !== 'progress') delete next.progress;
-  if (type !== 'kpi') delete next.kpiCompare;
+  if (type !== 'kpi') {
+    delete next.kpiCompare;
+    delete next.kpiStyle;
+  }
   if (type !== 'combo') delete next.comboSeries;
 
   if (family !== 'pivot') {

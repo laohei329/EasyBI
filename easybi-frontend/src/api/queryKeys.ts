@@ -2,13 +2,14 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 export const queryKeys = {
-  tenantCurrent: () => ['tenant-current'] as const,
-  tenants: () => ['tenants'] as const,
-  categories: (categoryType?: string | null) =>
-    categoryType != null && categoryType !== 'all'
-      ? (['categories', categoryType] as const)
-      : (['categories'] as const),
-  aclSubjects: () => ['acl-subjects'] as const,
+  users: () => ['users'] as const,
+  userRoleOptions: () => ['user-role-options'] as const,
+  roles: () => ['roles'] as const,
+  rolePermissionOptions: () => ['role-permission-options'] as const,
+  aclSubjects: (resourceType: string, resourceId: string) =>
+    ['acl-subjects', resourceType, resourceId] as const,
+  resourcePermissions: (resourceType: string, resourceId: string) =>
+    ['resource-permissions', resourceType, resourceId] as const,
   datasources: () => ['datasources'] as const,
   schemas: (browseId?: string | null) => ['schemas', browseId] as const,
   tables: (browseId?: string | null, schema?: string | null) =>
@@ -39,6 +40,8 @@ export const queryKeys = {
   dashboardTrash: () => ['dashboard-trash'] as const,
   dashboardVersions: (dashboardId: string) => ['dashboard-versions', dashboardId] as const,
   dashboard: (id: string) => ['dashboard', id] as const,
+  dashboardPublishReadiness: (id: string, requireAuth?: boolean) =>
+    ['dashboard-publish-readiness', id, requireAuth ?? 'default'] as const,
   dashboardQuery: (id: string, bodyKey?: string) =>
     bodyKey != null
       ? (['dashboard-query', id, bodyKey] as const)
@@ -67,10 +70,6 @@ export function invalidatePublicDashboardQueries(queryClient: QueryClient, publi
   void queryClient.invalidateQueries({ queryKey: queryKeys.publicQuery(publishToken) });
 }
 
-export function invalidateCategories(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.categories() });
-}
-
 export function invalidateDatasets(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: queryKeys.datasets() });
 }
@@ -82,10 +81,6 @@ export function invalidateDatasources(queryClient: QueryClient) {
 export function invalidateDashboardListQueries(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: queryKeys.dashboards() });
   void queryClient.invalidateQueries({ queryKey: queryKeys.dashboardTrash() });
-}
-
-export function invalidateTenantQueries(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: queryKeys.tenants() });
 }
 
 export function invalidateExportTasks(queryClient: QueryClient) {

@@ -11,7 +11,6 @@ import {
 } from 'antd';
 import type { FormInstance } from 'antd';
 import { useEffect } from 'react';
-import CategorySelect from '../../components/CategorySelect';
 import type { DataSource } from '../../types/datasource';
 import type { Dataset, DatasetRequest } from '../../types/dataset';
 
@@ -58,7 +57,6 @@ export default function DatasetFormModal({
       sourceId: editing.sourceId,
       datasetType: editing.datasetType,
       description: editing.description,
-      categoryId: editing.categoryId ?? undefined,
       cacheTtl: editing.cacheTtl ?? 300,
       publishSafe: editing.publishSafe ?? false,
       queryConfig: { ...(editing.queryConfig as Record<string, object>) },
@@ -84,9 +82,6 @@ export default function DatasetFormModal({
       <Form form={form} layout="vertical" onFinish={onSubmit}>
         <Form.Item name="name" label="名称" rules={[{ required: true }]}>
           <Input />
-        </Form.Item>
-        <Form.Item name="categoryId" label="分类">
-          <CategorySelect categoryType="dataset" />
         </Form.Item>
         <Form.Item name="sourceId" label="数据源" rules={[{ required: true }]}>
           <Select options={sources.map((s) => ({ value: s.id, label: s.name }))} />

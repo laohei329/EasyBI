@@ -1,7 +1,7 @@
 package com.easybi.server.controller;
 
 import com.easybi.common.result.R;
-import com.easybi.server.dto.DashboardDetailResponse;
+import com.easybi.server.dto.PublicDashboardDetailResponse;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.service.PublishedDashboardAccess;
 import com.easybi.server.service.RequestRateLimiter;
@@ -37,13 +37,13 @@ public class PublicDashboardController {
     }
 
     @GetMapping("/{publishToken}")
-    public R<DashboardDetailResponse> get(@PathVariable String publishToken,
+    public R<PublicDashboardDetailResponse> get(@PathVariable String publishToken,
                                           HttpServletRequest httpRequest) {
         String clientKey = clientIpResolver.resolve(httpRequest) + ":" + publishToken;
         requestRateLimiter.checkPublicMetadataAllowed(clientKey);
         String clientIp = clientIpResolver.resolve(httpRequest);
         BiDashboard dashboard = publishedDashboardAccess.requireByPublishToken(publishToken, clientIp);
-        publishedDashboardQueryService.requirePublishedQueryAuth(dashboard);
+        publishedDashboardQueryService.requirePublishedMetadataAccess(dashboard);
         return R.ok(crudService.getByPublishToken(publishToken));
     }
 }

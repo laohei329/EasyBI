@@ -33,7 +33,7 @@ class PermissionCheckerLivePermissionsTest {
         checker = new PermissionChecker(liveSessionAuthorityService);
         EasyBiUserDetails user = new EasyBiUserDetails(
                 "user-1", "admin", "", List.of("admin"), List.of("role-admin"),
-                List.of("stale:view"), true, null, true, "default");
+                List.of("stale:view"), true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
         MockHttpServletRequest request = new MockHttpServletRequest();

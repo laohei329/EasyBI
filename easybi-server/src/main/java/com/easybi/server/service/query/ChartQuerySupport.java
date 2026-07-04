@@ -106,14 +106,12 @@ public class ChartQuerySupport {
         throw new BizException(400, "Draft chart missing config override: " + chartId);
     }
 
-    public void auditQuery(String tenantId,
-                           String userId,
+    public void auditQuery(String userId,
                            ChartQueryRequest request,
                            ChartQueryResult result,
                            String errorMessage) {
         if (result != null) {
             queryAuditService.logQuery(
-                    tenantId,
                     userId,
                     request.chartId(),
                     request.datasetId(),
@@ -126,7 +124,6 @@ public class ChartQuerySupport {
                     result.truncated());
         } else {
             queryAuditService.logQuery(
-                    tenantId,
                     userId,
                     request.chartId(),
                     request.datasetId(),

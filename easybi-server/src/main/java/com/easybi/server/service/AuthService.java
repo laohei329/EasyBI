@@ -1,6 +1,7 @@
 package com.easybi.server.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.easybi.common.constants.BuiltinRoles;
 import com.easybi.common.exception.BizException;
 import com.easybi.server.config.JwtProperties;
 import com.easybi.server.dto.AuthResult;
@@ -19,7 +20,6 @@ import com.easybi.server.security.JwtTokenProvider;
 import com.easybi.server.security.LiveSessionAuthorityService;
 import com.easybi.server.security.RolePermissionResolver;
 import com.easybi.server.security.SeedCredentials;
-import com.easybi.server.security.TenantAuthKeys;
 import io.jsonwebtoken.Claims;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
@@ -46,7 +46,6 @@ public class AuthService {
     private final BiRoleMapper roleMapper;
     private final RolePermissionResolver permissionResolver;
     private final RefreshTokenService refreshTokenService;
-    private final TenantService tenantService;
     private final Environment environment;
     private final PasswordEncoder passwordEncoder;
     private final LoginRateLimiter loginRateLimiter;
@@ -62,7 +61,6 @@ public class AuthService {
                        BiRoleMapper roleMapper,
                        RolePermissionResolver permissionResolver,
                        RefreshTokenService refreshTokenService,
-                       TenantService tenantService,
                        Environment environment,
                        PasswordEncoder passwordEncoder,
                        LoginRateLimiter loginRateLimiter,
@@ -77,7 +75,6 @@ public class AuthService {
         this.roleMapper = roleMapper;
         this.permissionResolver = permissionResolver;
         this.refreshTokenService = refreshTokenService;
-        this.tenantService = tenantService;
         this.environment = environment;
         this.passwordEncoder = passwordEncoder;
         this.loginRateLimiter = loginRateLimiter;
@@ -93,7 +90,6 @@ public class AuthService {
         String username = request.username().trim();
         Authentication authentication = authenticateLogin(username, request.password());
         EasyBiUserDetails userDetails = (EasyBiUserDetails) authentication.getPrincipal();
-        tenantService.requireActive(userDetails.getTenantId());
         BiUser user = userMapper.selectById(userDetails.getUserId());
         if (user != null && SeedCredentials.isSeedPassword(user.getPasswordHash()) && isProdProfile()) {
             throw new BizException(403, "Default seed credentials are disabled in production");
@@ -101,42 +97,18 @@ public class AuthService {
         refreshTokenService.revokeAllForUser(userDetails.getUserId());
         activeAccessTokenService.invalidateUser(userDetails.getUserId());
         AuthResult result = sessionTokenIssuer.issue(userDetails, user);
-        List<String> warnings = loginWarnings(userDetails.getRoles(), userDetails.getPermissions());
+        List<String> warnings = loginWarnings(userDetails.getRoleIds(), userDetails.getPermissions());
         return warnings.isEmpty() ? result : result.withWarnings(warnings);
     }
 
     private Authentication authenticateLogin(String username, String password) {
         List<BiUser> candidates = userMapper.selectList(new LambdaQueryWrapper<BiUser>()
                 .eq(BiUser::getUsername, username));
-        if (candidates.size() <= 1) {
-            return authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(username, password));
+        if (candidates.size() > 1) {
+            throw new BadCredentialsException("Ambiguous username");
         }
-        BiUser matched = resolveUserByPassword(candidates, password);
-        String composite = TenantAuthKeys.composite(matched.getTenantId(), username);
         return authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(composite, password));
-    }
-
-    private BiUser resolveUserByPassword(List<BiUser> candidates, String rawPassword) {
-        BiUser matched = null;
-        for (BiUser user : candidates) {
-            if (!"active".equalsIgnoreCase(user.getStatus())) {
-                continue;
-            }
-            if (!passwordEncoder.matches(rawPassword, user.getPasswordHash())) {
-                continue;
-            }
-            if (matched != null) {
-                throw new BadCredentialsException("Bad credentials");
-            }
-            matched = user;
-        }
-        if (matched == null) {
-            throw new BadCredentialsException("Bad credentials");
-        }
-        tenantService.requireActive(matched.getTenantId());
-        return matched;
+                new UsernamePasswordAuthenticationToken(username, password));
     }
 
     @Audited(action = "auth.changePassword", resourceType = "user", resourceId = "#result.session().username()")
@@ -162,7 +134,6 @@ public class AuthService {
         return sessionTokenIssuer.issue(userDetails, user);
     }
 
-    /** 登出：撤销服务端 Refresh，客户端 Cookie 由 Controller 清除。 */
     public void logout(HttpServletRequest request) {
         resolveLogoutUserId(request).ifPresent(userId -> {
             refreshTokenService.revokeAllForUser(userId);
@@ -185,20 +156,21 @@ public class AuthService {
         });
     }
 
-    /** 当前 Cookie/JWT 会话信息（角色/权限每次从数据库实时加载）。 */
-    public AuthSessionResponse currentSession() {
-        EasyBiUserDetails userDetails = currentUserDetails();
+    public Optional<AuthSessionResponse> currentSession() {
+        var auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof EasyBiUserDetails userDetails)) {
+            return Optional.empty();
+        }
         AuthSessionResponse session = liveSessionAuthorityService.buildSessionResponse(userDetails.getUserId());
-        return new AuthSessionResponse(
+        return Optional.of(new AuthSessionResponse(
                 session.tokenType(),
                 jwtProperties.accessExpirationMinutes() * 60L,
                 session.username(),
                 session.displayName(),
-                session.tenantId(),
                 session.roles(),
                 session.permissions(),
                 session.mustChangePassword(),
-                session.warnings());
+                session.warnings()));
     }
 
     private EasyBiUserDetails currentUserDetails() {
@@ -213,15 +185,15 @@ public class AuthService {
         return environment.acceptsProfiles(Profiles.of("prod"));
     }
 
-    private static List<String> loginWarnings(List<String> roles, List<String> permissions) {
-        boolean isAdmin = roles != null && roles.stream().anyMatch("admin"::equalsIgnoreCase);
+    private static List<String> loginWarnings(List<String> roleIds, List<String> permissions) {
+        boolean isAdmin = BuiltinRoles.hasAdminPrivilege(roleIds);
         boolean hasAuditView = permissions != null
                 && permissions.stream().anyMatch("audit:view"::equals);
         if (!isAdmin || hasAuditView) {
             return List.of();
         }
         List<String> warnings = new ArrayList<>();
-        warnings.add("当前管理员角色缺少 audit:view 权限，无法查看审计日志。请执行数据库迁移 V21 后重新登录。");
+        warnings.add("当前管理员角色缺少 audit:view 权限，无法查看审计日志。请联系管理员在角色管理中补全权限后重新登录。");
         return warnings;
     }
 
@@ -251,35 +223,14 @@ public class AuthService {
         if (user == null || !"active".equalsIgnoreCase(user.getStatus())) {
             throw new BizException(401, "Invalid refresh token");
         }
-        String tokenTenant = claims.get("tenantId", String.class);
-        String userTenant = user.getTenantId() != null ? user.getTenantId() : "default";
-        if (tokenTenant != null && !tokenTenant.equals(userTenant)) {
-            refreshTokenService.revoke(jti);
-            throw new BizException(401, "Invalid refresh token");
-        }
 
         if (!refreshTokenService.revokeIfActive(jti, userId)) {
-            // Refresh 重用：撤销该用户全部 Refresh，缩小令牌重放窗口
             refreshTokenService.revokeAllForUser(userId);
             activeAccessTokenService.invalidateUser(userId);
             throw new BizException(401, "Invalid refresh token");
         }
 
-        List<String> roles = roleMapper.findByUserId(userId).stream()
-                .map(BiRole::getName)
-                .toList();
-        List<String> permissions = permissionResolver.resolveForUser(userId);
-        EasyBiUserDetails userDetails = new EasyBiUserDetails(
-                userId,
-                user.getUsername(),
-                "",
-                roles,
-                roleMapper.findByUserId(userId).stream().map(BiRole::getId).toList(),
-                permissions,
-                true,
-                user.getDataScope(),
-                roles.stream().anyMatch("admin"::equalsIgnoreCase),
-                userTenant);
+        EasyBiUserDetails userDetails = liveSessionAuthorityService.resolveAuthenticationDetails(userId);
         return sessionTokenIssuer.issue(userDetails, user);
     }
 }

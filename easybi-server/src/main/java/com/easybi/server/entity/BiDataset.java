@@ -10,7 +10,6 @@ public class BiDataset {
 
     @TableId
     private String id;
-    private String tenantId;
     private String name;
     private String sourceId;
     private String datasetType;
@@ -21,7 +20,6 @@ public class BiDataset {
     private Integer rowLimit;
     private String schemaSnapshot;
     private String description;
-    private String categoryId;
     private String createdBy;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -34,13 +32,6 @@ public class BiDataset {
         this.id = id;
     }
 
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
-    }
 
     public String getName() {
         return name;
@@ -117,14 +108,6 @@ public class BiDataset {
 
     public void setDescription(String description) {
         this.description = description;
-    }
-
-    public String getCategoryId() {
-        return categoryId;
-    }
-
-    public void setCategoryId(String categoryId) {
-        this.categoryId = categoryId;
     }
 
     public String getCreatedBy() {

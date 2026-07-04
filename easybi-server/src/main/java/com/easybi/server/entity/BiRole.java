@@ -11,7 +11,6 @@ public class BiRole {
 
     @TableId
     private String id;
-    private String tenantId;
     private String name;
     private String description;
     /** 权限 JSON 数组字符串，如 {@code ["dashboard:view", ...]}。 */
@@ -25,13 +24,6 @@ public class BiRole {
         this.id = id;
     }
 
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
-    }
 
     public String getName() {
         return name;

@@ -8,7 +8,6 @@ import com.easybi.server.mapper.BiDashboardMapper;
 import com.easybi.server.mapper.BiDashboardVersionMapper;
 import com.easybi.server.realtime.DashboardEventPublisher;
 import com.easybi.server.security.DashboardAccessPolicy;
-import com.easybi.server.security.PermissionChecker;
 import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.UserContextService;
 import com.easybi.server.service.dashboard.DashboardSupport;
@@ -21,7 +20,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.verify;
@@ -43,13 +44,9 @@ class DashboardTrashTest {
     @Mock
     ResourceAccessService resourceAccessService;
     @Mock
-    PermissionChecker permissionChecker;
-    @Mock
     UserContextService userContextService;
     @Mock
     DashboardEventPublisher dashboardEventPublisher;
-    @Mock
-    PublishedDashboardAccess publishedDashboardAccess;
     @Mock
     DashboardAccessPolicy dashboardAccessPolicy;
 
@@ -58,12 +55,28 @@ class DashboardTrashTest {
 
     @BeforeEach
     void setUp() {
-        when(userContextService.currentTenantId()).thenReturn("default");
         support = new DashboardSupport(
                 dashboardMapper, chartMapper, versionMapper, objectMapper,
                 chartConfigValidation, resourceAccessService, userContextService, dashboardEventPublisher);
         trashService = new DashboardTrashService(
-                support, dashboardAccessPolicy, permissionChecker, userContextService);
+                support, dashboardAccessPolicy, resourceAccessService);
+    }
+
+    @Test
+    void listTrash_filtersByResourceManageAcl() {
+        BiDashboard managed = deletedDashboard();
+        managed.setName("Managed");
+        BiDashboard other = deletedDashboard();
+        other.setId("d2");
+        other.setName("Other");
+        when(dashboardMapper.selectList(any())).thenReturn(List.of(managed, other));
+        when(resourceAccessService.canDashboardManage(managed)).thenReturn(true);
+        when(resourceAccessService.canDashboardManage(other)).thenReturn(false);
+
+        var result = trashService.listTrash();
+
+        assertEquals(1, result.size());
+        assertEquals("d1", result.get(0).id());
     }
 
     @Test
@@ -94,7 +107,6 @@ class DashboardTrashTest {
     private static BiDashboard deletedDashboard() {
         BiDashboard d = new BiDashboard();
         d.setId("d1");
-        d.setTenantId("default");
         d.setVersion(1);
         d.setDeletedAt(LocalDateTime.now());
         return d;

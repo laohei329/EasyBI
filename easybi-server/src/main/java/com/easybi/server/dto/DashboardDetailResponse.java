@@ -8,13 +8,14 @@ public record DashboardDetailResponse(
         String id,
         String name,
         String description,
-        String categoryId,
         int version,
         boolean published,
         boolean publishRequireAuth,
         String publishToken,
         JsonNode layoutConfig,
         JsonNode themeConfig,
-        List<ChartDto> charts
+        List<ChartDto> charts,
+        boolean canEdit,
+        boolean canResourceManage
 ) {
 }

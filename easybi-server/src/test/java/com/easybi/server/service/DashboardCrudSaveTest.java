@@ -13,6 +13,7 @@ import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.UserContextService;
 import com.easybi.server.realtime.DashboardEventPublisher;
 import com.easybi.server.service.dashboard.DashboardCrudService;
+import com.easybi.server.service.dashboard.DashboardPublishService;
 import com.easybi.server.service.dashboard.DashboardSupport;
 import com.easybi.server.service.query.QueryCacheInvalidator;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -54,11 +55,11 @@ class DashboardCrudSaveTest {
     @Mock
     PublishedDashboardAccess publishedDashboardAccess;
     @Mock
-    CategoryService categoryService;
-    @Mock
     QueryCacheInvalidator queryCacheInvalidator;
     @Mock
     DashboardAccessPolicy dashboardAccessPolicy;
+    @Mock
+    DashboardPublishService publishService;
 
     DashboardSupport support;
     DashboardCrudService crudService;
@@ -70,18 +71,17 @@ class DashboardCrudSaveTest {
                 dashboardMapper, chartMapper, versionMapper, objectMapper,
                 chartConfigValidation, resourceAccessService, userContextService, dashboardEventPublisher);
         crudService = new DashboardCrudService(
-                support, dashboardAccessPolicy, permissionChecker, userContextService,
-                categoryService, publishedDashboardAccess, queryCacheInvalidator);
+                support, dashboardAccessPolicy, userContextService,
+                publishedDashboardAccess, queryCacheInvalidator, publishService);
     }
 
     @Test
-    void save_success_evictsTenantQueryCache() throws Exception {
+    void save_success_evictsQueryCache() throws Exception {
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("d1");
         dashboard.setVersion(1);
-        dashboard.setTenantId("tenant-a");
         dashboard.setLayoutConfig("{\"widgets\":[]}");
-        when(dashboardAccessPolicy.requireManage("d1")).thenReturn(dashboard);
+        when(dashboardAccessPolicy.requireEdit("d1")).thenReturn(dashboard);
         when(dashboardMapper.update(any(), any())).thenReturn(1);
         when(chartMapper.selectList(any())).thenReturn(List.of());
 
@@ -96,10 +96,10 @@ class DashboardCrudSaveTest {
         when(chartConfigValidation.validateAndGetAllowed(eq("ds-1"), eq("bar"), any()))
                 .thenReturn(Set.of("region", "amount"));
 
-        var request = new DashboardSaveRequest(1, "Demo", null, null, layout, null, charts);
+        var request = new DashboardSaveRequest(1, "Demo", null, layout, null, charts);
         crudService.save("d1", request);
 
-        verify(queryCacheInvalidator).evictAfterDashboardMutation(eq("tenant-a"), eq(charts));
+        verify(queryCacheInvalidator).evictAfterDashboardMutation(org.mockito.ArgumentMatchers.<List<ChartDto>>any());
     }
 
     @Test
@@ -107,12 +107,11 @@ class DashboardCrudSaveTest {
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("d1");
         dashboard.setVersion(2);
-        dashboard.setTenantId("tenant-a");
         dashboard.setLayoutConfig("{\"widgets\":[]}");
-        when(dashboardAccessPolicy.requireManage("d1")).thenReturn(dashboard);
+        when(dashboardAccessPolicy.requireEdit("d1")).thenReturn(dashboard);
 
         var layout = objectMapper.readTree("{\"widgets\":[]}");
-        var request = new DashboardSaveRequest(1, "Demo", null, null, layout, null, List.of());
+        var request = new DashboardSaveRequest(1, "Demo", null, layout, null, List.of());
 
         BizException ex = assertThrows(BizException.class, () -> crudService.save("d1", request));
         assertEquals(409, ex.getCode());

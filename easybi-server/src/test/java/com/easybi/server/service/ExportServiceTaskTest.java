@@ -51,7 +51,6 @@ class ExportServiceTaskTest {
 
     @Test
     void submitChartExportAsync_createsPendingTask() {
-        when(userContextService.currentTenantId()).thenReturn("default");
         when(userContextService.currentUserId()).thenReturn("user-1");
         when(chartQueryService.validateChartExportAccess("chart-1")).thenReturn(new BiChart());
         var response = exportService.submitChartExportAsync("chart-1", new ExportChartRequest(null, null, null));

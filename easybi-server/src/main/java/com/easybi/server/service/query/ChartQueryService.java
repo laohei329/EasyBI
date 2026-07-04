@@ -8,7 +8,7 @@ import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.mapper.BiChartMapper;
 import com.easybi.server.security.DashboardAccessPolicy;
 import com.easybi.server.security.ResourceAccessService;
-import com.easybi.server.security.TenantGuard;
+import com.easybi.server.security.ResourceGuard;
 import com.easybi.server.service.ChartConfigFilterMerger;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
@@ -24,7 +24,7 @@ public class ChartQueryService {
     private final ChartConfigFilterMerger filterMerger;
     private final DashboardAccessPolicy dashboardAccessPolicy;
     private final ResourceAccessService resourceAccessService;
-    private final TenantGuard tenantGuard;
+    private final ResourceGuard resourceGuard;
     private final ChartQuerySupport chartQuerySupport;
     private final ChartQueryExecutor chartQueryExecutor;
 
@@ -32,19 +32,22 @@ public class ChartQueryService {
                              ChartConfigFilterMerger filterMerger,
                              DashboardAccessPolicy dashboardAccessPolicy,
                              ResourceAccessService resourceAccessService,
-                             TenantGuard tenantGuard,
+                             ResourceGuard resourceGuard,
                              ChartQuerySupport chartQuerySupport,
                              ChartQueryExecutor chartQueryExecutor) {
         this.chartMapper = chartMapper;
         this.filterMerger = filterMerger;
         this.dashboardAccessPolicy = dashboardAccessPolicy;
         this.resourceAccessService = resourceAccessService;
-        this.tenantGuard = tenantGuard;
+        this.resourceGuard = resourceGuard;
         this.chartQuerySupport = chartQuerySupport;
         this.chartQueryExecutor = chartQueryExecutor;
     }
 
     public ChartQueryResult queryChart(String chartId, JsonNode configOverride, List<RuntimeFilterDto> runtimeFilters) {
+        if (requiresConfigOverrideManage(configOverride)) {
+            requireChartDashboardManage(chartId);
+        }
         return queryChartExport(chartId, configOverride, runtimeFilters, null, null);
     }
 
@@ -55,6 +58,10 @@ public class ChartQueryService {
             Map<String, List<RuntimeFilterDto>> chartFilters,
             Map<String, JsonNode> chartConfigOverrides) {
         BiChart chart = validateChartExportAccess(chartId);
+        if (requiresConfigOverrideManage(configOverride)
+                || (chartConfigOverrides != null && !chartConfigOverrides.isEmpty())) {
+            dashboardAccessPolicy.requireEdit(chart.getDashboardId());
+        }
         JsonNode config = chartQuerySupport.resolveExportChartConfig(chart, configOverride, chartConfigOverrides);
         String chartType = chart.getChartType();
         if (config.has("chartType") && !config.get("chartType").asText().isBlank()) {
@@ -88,15 +95,58 @@ public class ChartQueryService {
         if (chartConfig == null || chartConfig.isNull()) {
             throw new BizException(400, "chartConfig required for preview");
         }
-        resourceAccessService.requireDatasetView(datasetId);
-        tenantGuard.requireDataset(datasetId);
+        String resultChartId = resolvePreviewChartId(chartId, datasetId);
+        if (chartId != null && !chartId.isBlank()) {
+            BiChart chart = chartMapper.selectById(chartId);
+            if (chart != null && chart.getDashboardId() != null && !chart.getDashboardId().isBlank()) {
+                dashboardAccessPolicy.requireEdit(chart.getDashboardId());
+            }
+        }
         String resolvedType = chartType;
         if (chartConfig.has("chartType") && !chartConfig.get("chartType").asText().isBlank()) {
             resolvedType = chartConfig.get("chartType").asText();
         }
         JsonNode config = filterMerger.merge(chartConfig, runtimeFilters);
-        String resultChartId = (chartId != null && !chartId.isBlank()) ? chartId : "preview";
         return chartQueryExecutor.execute(
                 chartQuerySupport.buildRequest(resultChartId, datasetId, resolvedType, config));
+    }
+
+    /**
+     * 草稿预览无 chartId 时仅校验数据集；传入已保存 chartId 时校验图表存在、仪表盘访问权及 datasetId 一致。
+     */
+    private String resolvePreviewChartId(String chartId, String datasetId) {
+        if (chartId == null || chartId.isBlank()) {
+            resourceAccessService.requireDatasetEdit(datasetId);
+            resourceGuard.requireDataset(datasetId);
+            return "preview";
+        }
+        BiChart chart = chartMapper.selectById(chartId);
+        if (chart == null) {
+            throw new BizException(404, "Chart not found");
+        }
+        dashboardAccessPolicy.requireChartAccess(chart);
+        if (chart.getDatasetId() == null || chart.getDatasetId().isBlank()) {
+            throw new BizException(400, "Chart has no dataset");
+        }
+        if (!chart.getDatasetId().equals(datasetId)) {
+            throw new BizException(400, "datasetId does not match chart");
+        }
+        resourceAccessService.requireDatasetView(chart.getDatasetId());
+        return chartId;
+    }
+
+    private static boolean requiresConfigOverrideManage(JsonNode configOverride) {
+        return configOverride != null && !configOverride.isNull();
+    }
+
+    private void requireChartDashboardManage(String chartId) {
+        BiChart chart = chartMapper.selectById(chartId);
+        if (chart == null) {
+            throw new BizException(404, "Chart not found");
+        }
+        if (chart.getDashboardId() == null || chart.getDashboardId().isBlank()) {
+            throw new BizException(400, "Chart has no dashboard");
+        }
+        dashboardAccessPolicy.requireEdit(chart.getDashboardId());
     }
 }

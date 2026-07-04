@@ -4,7 +4,7 @@ import com.easybi.server.config.GlobalExceptionHandler;
 import com.easybi.server.security.JwtAuthenticationFilter;
 import com.easybi.server.security.PasswordChangeRequiredFilter;
 import com.easybi.server.security.PermissionChecker;
-import com.easybi.server.service.CategoryService;
+import com.easybi.server.service.UserAdminService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -25,7 +25,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 受保护 API 在未登录时应返回 401。
  * {@code R.fail(401)} JSON 契约见 {@link com.easybi.server.security.ApiAuthenticationEntryPointTest}。
  */
-@WebMvcTest(controllers = CategoryController.class)
+@WebMvcTest(controllers = UserController.class)
 @Import(GlobalExceptionHandler.class)
 class ProtectedApiSecurityMvcTest {
 
@@ -33,7 +33,7 @@ class ProtectedApiSecurityMvcTest {
     private MockMvc mockMvc;
 
     @MockBean
-    private CategoryService categoryService;
+    private UserAdminService userAdminService;
     @MockBean
     private PermissionChecker permissionChecker;
     @MockBean
@@ -54,7 +54,7 @@ class ProtectedApiSecurityMvcTest {
 
     @Test
     void protectedApi_withoutAuth_returns401() throws Exception {
-        mockMvc.perform(get("/api/v1/categories").param("type", "dataset"))
+        mockMvc.perform(get("/api/v1/users"))
                 .andExpect(status().isUnauthorized());
     }
 }

@@ -6,63 +6,67 @@ import com.easybi.server.dto.DatasetRequest;
 import com.easybi.server.dto.DatasetResponse;
 import com.easybi.server.dto.FieldValuesResult;
 import com.easybi.server.dto.PreviewResult;
-import com.easybi.server.security.PermissionChecker;
+import com.easybi.server.security.RequirePermission;
 import com.easybi.server.service.DatasetService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/**
+ * 数据集 CRUD / 预览 / 字段值查询。
+ * <p>方案 A：Controller 注解为全局 RBAC 最低进门；资源 edit/manage ACL 在 {@link DatasetService} 中强制
+ *（如 update/preview → edit，delete → manage；create 另需数据源 edit ACL）。
+ */
 @RestController
 @RequestMapping("/api/v1/datasets")
 public class DatasetController {
 
     private final DatasetService datasetService;
-    private final PermissionChecker permissionChecker;
 
-    public DatasetController(DatasetService datasetService, PermissionChecker permissionChecker) {
+    public DatasetController(DatasetService datasetService) {
         this.datasetService = datasetService;
-        this.permissionChecker = permissionChecker;
     }
 
     @GetMapping
+    @RequirePermission(Permissions.DATASET_VIEW)
     public R<List<DatasetResponse>> list() {
-        permissionChecker.requirePermission(Permissions.DATASET_VIEW);
         return R.ok(datasetService.list());
     }
 
     @GetMapping("/{id}")
+    @RequirePermission(Permissions.DATASET_VIEW)
     public R<DatasetResponse> get(@PathVariable("id") String id) {
-        permissionChecker.requirePermission(Permissions.DATASET_VIEW);
         return R.ok(datasetService.get(id));
     }
 
     @PostMapping
+    @RequirePermission(Permissions.DATASET_MANAGE)
     public R<DatasetResponse> create(@Valid @RequestBody DatasetRequest request) {
-        permissionChecker.requirePermission(Permissions.DATASET_MANAGE);
         return R.ok(datasetService.create(request));
     }
 
     @PutMapping("/{id}")
+    @RequirePermission(Permissions.DATASET_VIEW)
     public R<DatasetResponse> update(@PathVariable("id") String id, @Valid @RequestBody DatasetRequest request) {
-        permissionChecker.requirePermission(Permissions.DATASET_MANAGE);
         return R.ok(datasetService.update(id, request));
     }
 
     @DeleteMapping("/{id}")
+    @RequirePermission(Permissions.DATASET_VIEW)
     public R<Void> delete(@PathVariable("id") String id) {
-        permissionChecker.requirePermission(Permissions.DATASET_MANAGE);
         datasetService.delete(id);
         return R.ok(null);
     }
 
     @PostMapping("/{id}/preview")
+    @RequirePermission(Permissions.DATASET_VIEW)
     public R<PreviewResult> preview(@PathVariable("id") String id) {
-        permissionChecker.requirePermission(Permissions.DATASET_VIEW);
         return R.ok(datasetService.preview(id));
     }
 
     @GetMapping("/{id}/fields/{fieldName}/values")
+    @RequirePermission(Permissions.DATASET_VIEW)
     public R<FieldValuesResult> fieldValues(
             @PathVariable("id") String id,
             @PathVariable("fieldName") String fieldName,
@@ -71,7 +75,6 @@ public class DatasetController {
             @RequestParam(value = "cascadeValue", required = false) String cascadeValue,
             @RequestParam(value = "cascadeValues", required = false) List<String> cascadeValues,
             @RequestParam(value = "limit", required = false) Integer limit) {
-        permissionChecker.requirePermission(Permissions.DATASET_VIEW);
         return R.ok(datasetService.listFieldValues(
                 id, fieldName, parentField, cascadeField, cascadeValue, cascadeValues, limit));
     }

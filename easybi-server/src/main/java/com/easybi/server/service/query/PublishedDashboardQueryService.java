@@ -55,8 +55,9 @@ public class PublishedDashboardQueryService {
         if (parseRequireAuth(dashboard)) {
             throw new BizException(403, "This dashboard requires authentication");
         }
+        resourceAccessService.requireAnonymousPublishedAccess(dashboard);
         return dashboardQueryService.executeBatch(
-                dashboardId, widgetIds, runtimeFilters, chartFilters, null, null, true, dashboard.getTenantId());
+                dashboardId, widgetIds, runtimeFilters, chartFilters, null, null, true);
     }
 
     public List<ChartQueryResult> queryPublishedDashboard(
@@ -73,14 +74,12 @@ public class PublishedDashboardQueryService {
             }
             resourceAccessService.requirePublishedDashboardView(dashboard);
             return dashboardQueryService.executeBatch(
-                    dashboard.getId(), widgetIds, runtimeFilters, chartFilters, null, null, false,
-                    dashboard.getTenantId());
+                    dashboard.getId(), widgetIds, runtimeFilters, chartFilters, null, null, false);
         }
         if (isAuthenticated()) {
             resourceAccessService.requirePublishedDashboardView(dashboard);
             return dashboardQueryService.executeBatch(
-                    dashboard.getId(), widgetIds, runtimeFilters, chartFilters, null, null, false,
-                    dashboard.getTenantId());
+                    dashboard.getId(), widgetIds, runtimeFilters, chartFilters, null, null, false);
         }
         return queryDashboardPublic(dashboard.getId(), widgetIds, runtimeFilters, chartFilters);
     }
@@ -89,6 +88,25 @@ public class PublishedDashboardQueryService {
         if (parseRequireAuth(dashboard) && !isAuthenticated()) {
             throw new BizException(401, "Authentication required for this published dashboard");
         }
+    }
+
+    /** 公开 GET 元数据：与 query 路径相同的登录 + 资源 ACL 校验。 */
+    public void requirePublishedMetadataAccess(BiDashboard dashboard) {
+        if (!dashboard.published()) {
+            throw new BizException(403, "Dashboard is not published");
+        }
+        if (parseRequireAuth(dashboard)) {
+            if (!isAuthenticated()) {
+                throw new BizException(401, "Authentication required for this published dashboard");
+            }
+            resourceAccessService.requirePublishedDashboardView(dashboard);
+            return;
+        }
+        if (isAuthenticated()) {
+            resourceAccessService.requirePublishedDashboardView(dashboard);
+            return;
+        }
+        resourceAccessService.requireAnonymousPublishedAccess(dashboard);
     }
 
     public boolean requiresPublishedLogin(BiDashboard dashboard) {

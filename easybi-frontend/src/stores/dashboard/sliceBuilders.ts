@@ -3,8 +3,8 @@ import {
   syncLayoutWidgets,
 } from '../../pages/dashboard/dashboardLayout';
 import { parseThemeConfig, DEFAULT_DASHBOARD_THEME } from '../../utils/dashboardTheme';
+import { parseTabConfig } from '../../utils/widgetConfig';
 import type { DashboardDetail } from '../../types/dashboard';
-import type { TabConfig } from '../../types/dashboard';
 import type { DesignerSliceData, DashboardDesignerState } from './types';
 import { snapshotOf } from './historyHelpers';
 
@@ -16,6 +16,7 @@ export const initialDesignerSlice = {
   themeConfig: { ...DEFAULT_DASHBOARD_THEME },
   charts: [] as DashboardDesignerState['charts'],
   selectedWidgetId: null as string | null,
+  selectedWidgetIds: [] as string[],
   configWidgetId: null as string | null,
   globalFilters: [] as DashboardDesignerState['globalFilters'],
   linkageHighlight: null as string | null,
@@ -26,7 +27,12 @@ export const initialDesignerSlice = {
   historyIndex: -1,
   historyWidgetId: null as string | null,
   dirty: false,
+  layoutDirty: false,
   layoutPatchEpoch: 0,
+  layoutMode: 'desktop' as const,
+  snapEnabled: true,
+  widgetClipboard: null as DesignerSliceData['widgetClipboard'],
+  remoteLayoutConflict: null as DesignerSliceData['remoteLayoutConflict'],
 };
 
 export const initialState = {
@@ -41,7 +47,7 @@ export function buildSliceFromDetail(d: DashboardDetail): DesignerSliceData {
   const tabActiveKeys: Record<string, string> = {};
   for (const w of layoutConfig.widgets) {
     if (w.type === 'tab') {
-      const cfg = w.config as unknown as TabConfig;
+      const cfg = parseTabConfig(w.config);
       tabActiveKeys[w.id] = cfg.tabs?.[0]?.key ?? '';
     }
   }
@@ -57,6 +63,7 @@ export function buildSliceFromDetail(d: DashboardDetail): DesignerSliceData {
     themeConfig,
     charts,
     selectedWidgetId: null,
+    selectedWidgetIds: [],
     configWidgetId: null,
     globalFilters,
     linkageHighlight: null,
@@ -67,6 +74,11 @@ export function buildSliceFromDetail(d: DashboardDetail): DesignerSliceData {
     historyIndex: 0,
     historyWidgetId: null,
     dirty: false,
+    layoutDirty: false,
+    layoutMode: 'desktop',
+    snapEnabled: true,
+    widgetClipboard: null,
+    remoteLayoutConflict: null,
     layoutPatchEpoch: 0,
   };
 }
@@ -80,6 +92,7 @@ export function captureSlice(state: DashboardDesignerState): DesignerSliceData {
     themeConfig: state.themeConfig,
     charts: state.charts,
     selectedWidgetId: state.selectedWidgetId,
+    selectedWidgetIds: state.selectedWidgetIds,
     configWidgetId: state.configWidgetId,
     globalFilters: state.globalFilters,
     linkageHighlight: state.linkageHighlight,
@@ -90,6 +103,11 @@ export function captureSlice(state: DashboardDesignerState): DesignerSliceData {
     historyIndex: state.historyIndex,
     historyWidgetId: state.historyWidgetId,
     dirty: state.dirty,
+    layoutDirty: state.layoutDirty,
+    layoutMode: state.layoutMode,
+    snapEnabled: state.snapEnabled,
+    widgetClipboard: state.widgetClipboard,
+    remoteLayoutConflict: state.remoteLayoutConflict,
     layoutPatchEpoch: state.layoutPatchEpoch,
   };
 }

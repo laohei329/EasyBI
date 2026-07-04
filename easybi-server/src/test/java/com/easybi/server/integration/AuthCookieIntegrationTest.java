@@ -50,7 +50,7 @@ class AuthCookieIntegrationTest {
     @Test
     void loginSetsHttpOnlyCookiesAndOmitsTokensFromBody() throws Exception {
         AuthSessionResponse session = new AuthSessionResponse(
-                "Bearer", 1800, "admin", "Admin", "default",
+                "Bearer", 1800, "admin", "Admin",
                 List.of("admin"), List.of("dashboard:view"), false, List.of());
         when(authService.login(any(LoginRequest.class), eq("127.0.0.1:admin"))).thenReturn(
                 new AuthResult(session, "access-token-value", "refresh-token-value"));

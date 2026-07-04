@@ -66,9 +66,7 @@ class AuthServiceTest {
     RolePermissionResolver permissionResolver;
     @Mock
     RefreshTokenService refreshTokenService;
-    @Mock
-    TenantService tenantService;
-    @Mock
+        @Mock
     Environment environment;
     @Mock
     LoginRateLimiter loginRateLimiter;
@@ -102,7 +100,6 @@ class AuthServiceTest {
                 roleMapper,
                 permissionResolver,
                 refreshTokenService,
-                tenantService,
                 environment,
                 passwordEncoder,
                 loginRateLimiter,
@@ -169,14 +166,17 @@ class AuthServiceTest {
         when(jwtTokenProvider.parseClaims("refresh-token")).thenReturn(new DefaultClaims(Map.of(
                 "type", "refresh",
                 "uid", "user-1",
-                "jti", "jti-1",
-                "tenantId", "default")));
+                "jti", "jti-1")));
         BiUser user = userWithHash(SeedCredentials.ADMIN_HASH);
         user.setStatus("active");
         when(userMapper.selectById("user-1")).thenReturn(user);
         when(refreshTokenService.revokeIfActive("jti-1", "user-1")).thenReturn(true);
-        when(roleMapper.findByUserId("user-1")).thenReturn(List.of(role("admin")));
-        when(permissionResolver.resolveForUser("user-1")).thenReturn(List.of("dashboard:view"));
+        EasyBiUserDetails details = new EasyBiUserDetails(
+                "user-1", user.getUsername(), "",
+                List.of("admin"), List.of("role-admin"),
+                List.of("dashboard:view"),
+                true, null, true);
+        when(liveSessionAuthorityService.resolveAuthenticationDetails("user-1")).thenReturn(details);
         when(sessionTokenIssuer.issue(any(), any())).thenReturn(sampleAuthResult());
 
         AuthResult result = authService.refresh("refresh-token", "127.0.0.1");
@@ -190,8 +190,7 @@ class AuthServiceTest {
         when(jwtTokenProvider.parseClaims("refresh-token")).thenReturn(new DefaultClaims(Map.of(
                 "type", "refresh",
                 "uid", "user-1",
-                "jti", "jti-1",
-                "tenantId", "default")));
+                "jti", "jti-1")));
         BiUser user = userWithHash(passwordEncoder.encode("SecurePass1!"));
         user.setStatus("active");
         when(userMapper.selectById("user-1")).thenReturn(user);
@@ -211,14 +210,17 @@ class AuthServiceTest {
         when(jwtTokenProvider.parseClaims("refresh-token")).thenReturn(new DefaultClaims(Map.of(
                 "type", "refresh",
                 "uid", "user-1",
-                "jti", "jti-1",
-                "tenantId", "default")));
+                "jti", "jti-1")));
         BiUser user = userWithHash(passwordEncoder.encode("SecurePass1!"));
         user.setStatus("active");
         when(userMapper.selectById("user-1")).thenReturn(user);
         when(refreshTokenService.revokeIfActive("jti-1", "user-1")).thenReturn(true);
-        when(roleMapper.findByUserId("user-1")).thenReturn(List.of(role("admin")));
-        when(permissionResolver.resolveForUser("user-1")).thenReturn(List.of("dashboard:view"));
+        EasyBiUserDetails details = new EasyBiUserDetails(
+                "user-1", user.getUsername(), "",
+                List.of("admin"), List.of("role-admin"),
+                List.of("dashboard:view"),
+                true, null, true);
+        when(liveSessionAuthorityService.resolveAuthenticationDetails("user-1")).thenReturn(details);
         AuthResult issued = sampleAuthResult();
         when(sessionTokenIssuer.issue(any(), eq(user))).thenReturn(issued);
 
@@ -236,7 +238,7 @@ class AuthServiceTest {
                 "user-1", "admin", "",
                 List.of("admin"), List.of("role-admin"),
                 List.of("dashboard:manage"),
-                true, null, true, "default");
+                true, null, true);
         BiUser user = userWithHash(SeedCredentials.ADMIN_HASH);
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(new UsernamePasswordAuthenticationToken(details, null, details.getAuthorities()));
@@ -253,7 +255,7 @@ class AuthServiceTest {
                 userId, username, "",
                 List.of("viewer"), List.of("role-viewer"),
                 List.of("dashboard:view"),
-                true, null, false, "default");
+                true, null, false);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(details, null, details.getAuthorities()));
     }
@@ -261,7 +263,6 @@ class AuthServiceTest {
     private BiUser userWithHash(String hash) {
         BiUser user = new BiUser();
         user.setId("user-1");
-        user.setTenantId("default");
         user.setUsername("alice");
         user.setPasswordHash(hash);
         user.setStatus("active");
@@ -277,8 +278,8 @@ class AuthServiceTest {
 
     private AuthResult sampleAuthResult() {
         return new AuthResult(
-                new AuthSessionResponse("Bearer", 900L, "alice", "Alice", "default",
-                        List.of("viewer"), List.of("dashboard:view"), false, List.of()),
+                new AuthSessionResponse("Bearer", 900L, "alice", "Alice",
+                List.of("viewer"), List.of("dashboard:view"), false, List.of()),
                 "access", "refresh");
     }
 }

@@ -1,5 +1,7 @@
 import { isChartType, normalizePersistedChartConfig, type ChartConfig, type ChartType } from '../types/chart';
 import type { ChartItem, DashboardLayout, DashboardWidget, FilterConfig } from '../types/dashboard';
+import { ensureLayoutFreeWidgets, isFreePositionMode } from './layoutFree';
+import { migrateTabWidgetIdsToNested } from './tabMigration';
 
 export function isBarHorizontal(config: ChartConfig): boolean {
   return isChartType(config, 'bar') && config.barStyle?.orientation === 'horizontal';
@@ -43,8 +45,15 @@ function migrateWidgetConfig(widget: DashboardWidget): DashboardWidget {
 }
 
 export function migrateLayoutConfig(layout: DashboardLayout): DashboardLayout {
-  return {
+  const canvasWidth = layout.grid?.designWidth ?? 1200;
+  let base: DashboardLayout = {
     ...layout,
+    positionMode: layout.positionMode ?? 'grid',
     widgets: (layout.widgets ?? []).map(migrateWidgetConfig),
   };
+  base = migrateTabWidgetIdsToNested(base);
+  if (isFreePositionMode(base)) {
+    return ensureLayoutFreeWidgets(base, canvasWidth);
+  }
+  return base;
 }

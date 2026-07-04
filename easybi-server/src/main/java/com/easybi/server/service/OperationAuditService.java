@@ -1,10 +1,8 @@
 package com.easybi.server.service;
 
-import com.easybi.common.EasyBIConstants;
 import com.easybi.server.entity.BiAuditLog;
 import com.easybi.server.mapper.BiAuditLogMapper;
 import com.easybi.server.security.EasyBiUserDetails;
-import com.easybi.server.security.UserContextService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
@@ -23,11 +21,9 @@ public class OperationAuditService {
     private static final int MAX_ERROR_LENGTH = 2000;
 
     private final BiAuditLogMapper auditLogMapper;
-    private final UserContextService userContextService;
 
-    public OperationAuditService(BiAuditLogMapper auditLogMapper, UserContextService userContextService) {
+    public OperationAuditService(BiAuditLogMapper auditLogMapper) {
         this.auditLogMapper = auditLogMapper;
-        this.userContextService = userContextService;
     }
 
     @Async("queryAuditExecutor")
@@ -37,14 +33,12 @@ public class OperationAuditService {
                              String detailJson,
                              boolean success,
                              String errorMessage,
-                             String tenantIdOverride,
                              String userIdOverride,
                              String ip,
                              String userAgent) {
         try {
             BiAuditLog entry = new BiAuditLog();
             entry.setId(UUID.randomUUID().toString());
-            entry.setTenantId(resolveTenant(tenantIdOverride));
             entry.setUserId(resolveUserId(userIdOverride));
             entry.setAction(action);
             entry.setResourceType(blankToNull(resourceType));
@@ -58,17 +52,6 @@ public class OperationAuditService {
             auditLogMapper.insert(entry);
         } catch (Exception e) {
             log.warn("Failed to write operation audit log: {}", e.getMessage());
-        }
-    }
-
-    private String resolveTenant(String override) {
-        if (override != null && !override.isBlank()) {
-            return override.trim();
-        }
-        try {
-            return userContextService.currentTenantId();
-        } catch (Exception e) {
-            return EasyBIConstants.DEFAULT_TENANT_ID;
         }
     }
 

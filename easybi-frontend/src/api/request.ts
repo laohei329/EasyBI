@@ -2,29 +2,26 @@
  * Axios 实例：统一 baseURL、HttpOnly Cookie 会话、401 刷新、错误信息解析。
  */
 import axios from 'axios';
-import { translateApiMessage } from '../utils/messages';
+import { message } from 'antd';
+import { fetchSession } from './auth';
+import { createAuthResponseErrorInterceptor } from './authResponseInterceptor';
+import { ensureCsrfToken, isCsrfExemptUrl, isMutatingMethod } from './requestCsrf';
+import type { Permission } from '../constants/permissions';
 import type { ApiResponse } from '../types/api';
+import { translateApiMessage } from '../utils/messages';
 
 const USER_KEY = 'easybi_user';
-const TENANT_KEY = 'easybi_tenant_id';
 
-function readCsrfToken(): string | null {
+export function readCsrfToken(): string | null {
   const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
   return match ? decodeURIComponent(match[1]) : null;
 }
 
-export const tenantStorage = {
-  get: () => localStorage.getItem(TENANT_KEY) ?? 'default',
-  set: (tenantId: string) => localStorage.setItem(TENANT_KEY, tenantId),
-  clear: () => localStorage.removeItem(TENANT_KEY),
-};
-
 type StoredUser = {
   username: string;
   displayName: string;
-  tenantId?: string;
   roles: string[];
-  permissions?: string[];
+  permissions?: Permission[];
 };
 
 export const userStorage = {
@@ -49,13 +46,16 @@ const request = axios.create({
 
 let refreshPromise: Promise<boolean> | null = null;
 
-request.interceptors.request.use((config) => {
+request.interceptors.request.use(async (config) => {
   const method = config.method?.toUpperCase();
-  if (method && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+  const url = config.url ?? '';
+  if (isMutatingMethod(method) && !isCsrfExemptUrl(url)) {
+    await ensureCsrfToken(readCsrfToken, () => fetchSession());
     const csrf = readCsrfToken();
-    if (csrf) {
-      config.headers.set('X-XSRF-TOKEN', csrf);
+    if (!csrf) {
+      return Promise.reject(new Error('CSRF token unavailable; refresh the page'));
     }
+    config.headers.set('X-XSRF-TOKEN', csrf);
   }
   return config;
 });
@@ -74,30 +74,25 @@ async function refreshSession(): Promise<boolean> {
 
 request.interceptors.response.use(
   (response) => response,
-  async (error) => {
-    const status = error.response?.status;
-    const url = error.config?.url as string | undefined;
-    const isAuthEndpoint =
-      url?.includes('/auth/login')
-      || url?.includes('/auth/refresh')
-      || url?.includes('/auth/session')
-      || url?.includes('/auth/logout')
-      || url?.includes('/auth/change-password');
-
-    if (status === 401 && !isAuthEndpoint && error.config && !error.config._retry) {
-      error.config._retry = true;
-      const ok = await refreshSession();
-      if (ok) {
-        return request(error.config);
-      }
+  createAuthResponseErrorInterceptor(request, {
+    refreshSession,
+    logout: () => {
+      void import('../stores/useAuthStore').then(({ useAuthStore }) => {
+        useAuthStore.getState().logout();
+      });
+    },
+    getLocationPath: () => window.location.pathname,
+    redirectToLogin: (href) => {
+      window.location.href = href;
+    },
+    syncSessionOnForbidden: async () => {
       const { useAuthStore } = await import('../stores/useAuthStore');
-      useAuthStore.getState().logout();
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login';
-      }
-    }
-    return Promise.reject(error);
-  },
+      await useAuthStore.getState().forceSyncSession();
+    },
+    onForbiddenAfterSync: () => {
+      message.warning('权限已变更，部分操作可能不可用，请刷新页面或重新进入');
+    },
+  }),
 );
 
 export default request;
@@ -131,6 +126,9 @@ export function axiosErrorMessage(error: unknown): string {
     if (data?.message) return translateApiMessage(data.message);
     if (!error.response) {
       return `无法连接后端，请先启动 easybi-server（端口 ${import.meta.env.VITE_SERVER_PORT ?? '8080'}）`;
+    }
+    if (error.response.status === 403) {
+      return '无权限执行此操作（如权限已变更，请刷新页面）';
     }
     if (error.response.status === 500) {
       const msg = data?.message ?? '';

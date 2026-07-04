@@ -8,6 +8,7 @@ import { getChartPlugin } from '../../plugins/charts/registry';
 import type { ChartType } from '../../types/chart';
 import type { ChartConfig } from '../../types/chart';
 import type {
+  ChartItem,
   DashboardWidget,
   DividerConfig,
   FilterConfig,
@@ -16,8 +17,37 @@ import type {
   TextConfig,
   WebConfig,
 } from '../../types/dashboard';
+import type { GridPlacement } from '../../utils/dashboardLayoutUtils';
+import { defaultWidgetSize, withWidgetMinSizes } from '../../utils/dashboardLayoutUtils';
+import { isKpiChart, resolveKpiWidgetBounds } from '../../utils/kpiWidgetLayout';
+import { applyFreeWidgetPlacement, isFreePositionMode } from '../../utils/layoutFree';
+import { parseTabConfig } from '../../utils/widgetConfig';
 import type { DashboardSetState, DashboardGetState } from './types';
 import { commitHistorySnapshot, recordCurrentHistory } from './historyHelpers';
+import { insertWidget, insertIntoTabPane, resolveXY, updateTabPaneWidgets } from './widgetPlacement';
+
+function layoutCanvasWidth(layoutConfig: ReturnType<DashboardGetState>['layoutConfig']): number {
+  return layoutConfig.grid?.designWidth ?? 1200;
+}
+
+function finalizeWidgetPlacement(
+  widget: DashboardWidget,
+  layoutConfig: ReturnType<DashboardGetState>['layoutConfig'],
+  layoutMode: ReturnType<DashboardGetState>['layoutMode'],
+  placement?: GridPlacement,
+  chart?: ChartItem | null,
+): DashboardWidget {
+  const placed = withWidgetMinSizes(widget);
+  if (!isFreePositionMode(layoutConfig)) return placed;
+  return applyFreeWidgetPlacement(
+    placed,
+    layoutConfig,
+    layoutMode,
+    placement,
+    layoutCanvasWidth(layoutConfig),
+    chart,
+  );
+}
 
 export function createWidgetActions(set: DashboardSetState, get: DashboardGetState) {
   return {
@@ -26,6 +56,7 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
       datasetId: string,
       title?: string,
       configPatch?: Partial<ChartConfig>,
+      placement?: GridPlacement,
     ) => {
       commitHistorySnapshot(get, set);
       const chartId = newChartId();
@@ -40,31 +71,105 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
         config: configPatch ? { ...baseConfig, ...configPatch, chartType } : baseConfig,
       };
       const charts = [...get().charts, chart];
-      const layoutConfig = syncLayoutWidgets(get().layoutConfig, charts);
-      set({ charts, layoutConfig, dirty: true });
+      const mode = get().layoutMode;
+      const kpiBounds = isKpiChart(chart) ? resolveKpiWidgetBounds(chart.config) : null;
+      const size = kpiBounds
+        ? { w: kpiBounds.defaultW, h: kpiBounds.defaultH }
+        : defaultWidgetSize('chart');
+      const { x, y } = resolveXY(get().layoutConfig, mode, placement, size);
+      const widgetBase = {
+        id: widgetId,
+        type: 'chart' as const,
+        refId: chartId,
+        x,
+        y,
+        w: size.w,
+        h: size.h,
+      };
+
+      const layoutConfig0 = get().layoutConfig;
+      if (placement?.tabWidgetId && placement.tabKey) {
+        const widget = finalizeWidgetPlacement(widgetBase, layoutConfig0, mode, placement, chart);
+        const layoutConfig = insertIntoTabPane(
+          layoutConfig0,
+          placement.tabWidgetId,
+          placement.tabKey,
+          widget,
+        );
+        set({ charts, layoutConfig, dirty: true });
+      } else if (mode === 'mobile') {
+        const widget = finalizeWidgetPlacement(widgetBase, layoutConfig0, mode, placement, chart);
+        set({
+          charts,
+          layoutConfig: {
+            ...layoutConfig0,
+            mobile: {
+              ...layoutConfig0.mobile,
+              widgets: [...(layoutConfig0.mobile?.widgets ?? []), widget],
+            },
+          },
+          dirty: true,
+        });
+      } else {
+        let layoutConfig = syncLayoutWidgets(layoutConfig0, charts);
+        layoutConfig = {
+          ...layoutConfig,
+          widgets: layoutConfig.widgets.map((w) =>
+            w.id === widgetId
+              ? finalizeWidgetPlacement(
+                  { ...w, x, y, w: size.w, h: size.h },
+                  layoutConfig,
+                  mode,
+                  placement,
+                  chart,
+                )
+              : w,
+          ),
+        };
+        set({ charts, layoutConfig, dirty: true });
+      }
       recordCurrentHistory(get, set);
     },
 
-    addTabWidget: (tabs: TabConfig['tabs']) => {
+    updateTabPaneLayout: (tabWidgetId: string, tabKey: string, widgets: DashboardWidget[]) => {
+      const layoutConfig = updateTabPaneWidgets(get().layoutConfig, tabWidgetId, tabKey, widgets);
+      set({ layoutConfig, dirty: true, layoutDirty: true });
+    },
+
+    commitTabPaneLayout: (tabWidgetId: string, tabKey: string, widgets: DashboardWidget[]) => {
+      commitHistorySnapshot(get, set);
+      const layoutConfig = updateTabPaneWidgets(get().layoutConfig, tabWidgetId, tabKey, widgets);
+      set({ layoutConfig, dirty: true, layoutDirty: true });
+    },
+
+    addTabWidget: (tabs: TabConfig['tabs'], placement?: GridPlacement) => {
       commitHistorySnapshot(get, set);
       const widgetId = newWidgetId();
-      const widgets = get().layoutConfig.widgets;
-      const y = widgets.reduce((max, w) => Math.max(max, w.y + w.h), 0);
+      const size = defaultWidgetSize('tab');
+      const { x, y } = resolveXY(get().layoutConfig, get().layoutMode, placement, size);
       const tabConfig: TabConfig = { tabs };
-      const widget: DashboardWidget = {
+      const widget: DashboardWidget = withWidgetMinSizes({
         id: widgetId,
         type: 'tab',
-        x: 0,
+        x,
         y,
-        w: 12,
-        h: 1,
+        w: size.w,
+        h: size.h,
         config: tabConfig,
-      };
+      });
       const tabActiveKeys = { ...get().tabActiveKeys, [widgetId]: tabs[0]?.key ?? '' };
+      const layoutConfig = insertWidget(
+        get().layoutConfig,
+        get().layoutMode,
+        widget,
+        placement,
+        layoutCanvasWidth(get().layoutConfig),
+      );
       set({
-        layoutConfig: { ...get().layoutConfig, widgets: [...widgets, widget] },
+        layoutConfig,
         tabActiveKeys,
         dirty: true,
+        layoutDirty: true,
       });
       recordCurrentHistory(get, set);
     },
@@ -73,11 +178,10 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
       set({ tabActiveKeys: { ...get().tabActiveKeys, [tabWidgetId]: tabKey } });
     },
 
-    addTextWidget: (config?: Partial<TextConfig>) => {
+    addTextWidget: (config?: Partial<TextConfig>, placement?: GridPlacement) => {
       commitHistorySnapshot(get, set);
       const widgetId = newWidgetId();
-      const widgets = get().layoutConfig.widgets;
-      const y = widgets.reduce((max, w) => Math.max(max, w.y + w.h), 0);
+      const size = defaultWidgetSize('text');
       const textConfig: TextConfig = {
         content: config?.content ?? '文本内容',
         fontSize: config?.fontSize ?? 14,
@@ -86,24 +190,25 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
       const widget: DashboardWidget = {
         id: widgetId,
         type: 'text',
-        x: 0,
-        y,
-        w: 6,
-        h: 2,
+        w: size.w,
+        h: size.h,
         config: textConfig,
-      };
-      set({
-        layoutConfig: { ...get().layoutConfig, widgets: [...widgets, widget] },
-        dirty: true,
-      });
+      } as DashboardWidget;
+      const layoutConfig = insertWidget(
+        get().layoutConfig,
+        get().layoutMode,
+        widget,
+        placement,
+        layoutCanvasWidth(get().layoutConfig),
+      );
+      set({ layoutConfig, dirty: true });
       recordCurrentHistory(get, set);
     },
 
-    addImageWidget: (config?: Partial<ImageConfig>) => {
+    addImageWidget: (config?: Partial<ImageConfig>, placement?: GridPlacement) => {
       commitHistorySnapshot(get, set);
       const widgetId = newWidgetId();
-      const widgets = get().layoutConfig.widgets;
-      const y = widgets.reduce((max, w) => Math.max(max, w.y + w.h), 0);
+      const size = defaultWidgetSize('image');
       const imageConfig: ImageConfig = {
         url: config?.url ?? 'https://via.placeholder.com/400x200?text=EasyBI',
         alt: config?.alt ?? '图片',
@@ -112,24 +217,25 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
       const widget: DashboardWidget = {
         id: widgetId,
         type: 'image',
-        x: 0,
-        y,
-        w: 4,
-        h: 4,
+        w: size.w,
+        h: size.h,
         config: imageConfig,
-      };
-      set({
-        layoutConfig: { ...get().layoutConfig, widgets: [...widgets, widget] },
-        dirty: true,
-      });
+      } as DashboardWidget;
+      const layoutConfig = insertWidget(
+        get().layoutConfig,
+        get().layoutMode,
+        widget,
+        placement,
+        layoutCanvasWidth(get().layoutConfig),
+      );
+      set({ layoutConfig, dirty: true });
       recordCurrentHistory(get, set);
     },
 
-    addDividerWidget: (config?: Partial<DividerConfig>) => {
+    addDividerWidget: (config?: Partial<DividerConfig>, placement?: GridPlacement) => {
       commitHistorySnapshot(get, set);
       const widgetId = newWidgetId();
-      const widgets = get().layoutConfig.widgets;
-      const y = widgets.reduce((max, w) => Math.max(max, w.y + w.h), 0);
+      const size = defaultWidgetSize('divider');
       const dividerConfig: DividerConfig = {
         orientation: config?.orientation ?? 'horizontal',
         color: config?.color ?? '#d9d9d9',
@@ -138,24 +244,25 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
       const widget: DashboardWidget = {
         id: widgetId,
         type: 'divider',
-        x: 0,
-        y,
-        w: 12,
-        h: 1,
+        w: size.w,
+        h: size.h,
         config: dividerConfig,
-      };
-      set({
-        layoutConfig: { ...get().layoutConfig, widgets: [...widgets, widget] },
-        dirty: true,
-      });
+      } as DashboardWidget;
+      const layoutConfig = insertWidget(
+        get().layoutConfig,
+        get().layoutMode,
+        widget,
+        placement,
+        layoutCanvasWidth(get().layoutConfig),
+      );
+      set({ layoutConfig, dirty: true });
       recordCurrentHistory(get, set);
     },
 
-    addWebWidget: (config?: Partial<WebConfig>) => {
+    addWebWidget: (config?: Partial<WebConfig>, placement?: GridPlacement) => {
       commitHistorySnapshot(get, set);
       const widgetId = newWidgetId();
-      const widgets = get().layoutConfig.widgets;
-      const y = widgets.reduce((max, w) => Math.max(max, w.y + w.h), 0);
+      const size = defaultWidgetSize('web');
       const webConfig: WebConfig = {
         url: config?.url ?? '',
         title: config?.title ?? 'Web 页面',
@@ -163,38 +270,41 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
       const widget: DashboardWidget = {
         id: widgetId,
         type: 'web',
-        x: 0,
-        y,
-        w: 6,
-        h: 6,
+        w: size.w,
+        h: size.h,
         config: webConfig,
-      };
-      set({
-        layoutConfig: { ...get().layoutConfig, widgets: [...widgets, widget] },
-        dirty: true,
-      });
+      } as DashboardWidget;
+      const layoutConfig = insertWidget(
+        get().layoutConfig,
+        get().layoutMode,
+        widget,
+        placement,
+        layoutCanvasWidth(get().layoutConfig),
+      );
+      set({ layoutConfig, dirty: true });
       recordCurrentHistory(get, set);
     },
 
-    addFilterWidget: (config: FilterConfig) => {
+    addFilterWidget: (config: FilterConfig, placement?: GridPlacement) => {
       commitHistorySnapshot(get, set);
       const widgetId = newWidgetId();
-      const widgets = get().layoutConfig.widgets;
-      const y = widgets.reduce((max, w) => Math.max(max, w.y + w.h), 0);
+      const size = defaultWidgetSize('filter');
       const widget: DashboardWidget = {
         id: widgetId,
         type: 'filter',
-        x: 0,
-        y,
-        w: 4,
-        h: 2,
+        w: size.w,
+        h: size.h,
         config,
-      };
+      } as DashboardWidget;
+      const layoutConfig = insertWidget(
+        get().layoutConfig,
+        get().layoutMode,
+        widget,
+        placement,
+        layoutCanvasWidth(get().layoutConfig),
+      );
       set({
-        layoutConfig: {
-          ...get().layoutConfig,
-          widgets: [...widgets, widget],
-        },
+        layoutConfig,
         globalFilters: [
           ...get().globalFilters,
           { widgetId, fieldName: config.fieldName, value: '', valueTo: '' },
@@ -256,7 +366,7 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
         .filter((w) => w.id !== widgetId)
         .map((w) => {
           if (w.type !== 'tab') return w;
-          const cfg = w.config as unknown as TabConfig;
+          const cfg = parseTabConfig(w.config);
           return {
             ...w,
             config: {

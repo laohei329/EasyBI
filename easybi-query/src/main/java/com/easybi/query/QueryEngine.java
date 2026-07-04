@@ -77,7 +77,7 @@ public class QueryEngine {
                                     JsonNode dataScope,
                                     boolean skipRowLevel) {
         return executeResolvedBase(request, resolveBaseSql(request.datasetId(), datasetType, queryConfig, joinRelations),
-                connectionConfig, sourceId, cacheTtl, "", userId, allowedFieldNames, dataScope, skipRowLevel, null);
+                connectionConfig, sourceId, cacheTtl, userId, allowedFieldNames, dataScope, skipRowLevel, null);
     }
 
     public ChartQueryResult executeResolvedBase(ChartQueryRequest request,
@@ -85,12 +85,11 @@ public class QueryEngine {
                                               ConnectionConfig connectionConfig,
                                               String sourceId,
                                               int cacheTtl,
-                                              String tenantId,
                                               String userId,
                                               Set<String> allowedFieldNames,
                                               JsonNode dataScope,
                                               boolean skipRowLevel) {
-        return executeResolvedBase(request, baseSql, connectionConfig, sourceId, cacheTtl, tenantId,
+        return executeResolvedBase(request, baseSql, connectionConfig, sourceId, cacheTtl,
                 userId, allowedFieldNames, dataScope, skipRowLevel, null);
     }
 
@@ -99,7 +98,6 @@ public class QueryEngine {
                                               ConnectionConfig connectionConfig,
                                               String sourceId,
                                               int cacheTtl,
-                                              String tenantId,
                                               String userId,
                                               Set<String> allowedFieldNames,
                                               JsonNode dataScope,
@@ -108,7 +106,7 @@ public class QueryEngine {
         String scopeHash = RowLevelSqlBuilder.hashScope(dataScope, objectMapper);
         String baseSqlHash = CacheKeyGenerator.hashBaseSql(baseSql);
         String cacheKey = CacheKeyGenerator.generate(
-                request, tenantId, userId, scopeHash, baseSqlHash, objectMapper);
+                request, userId, scopeHash, baseSqlHash, objectMapper);
         Optional<ChartQueryResult> cached = queryCache.get(cacheKey, ChartQueryResult.class);
         if (cached.isPresent()) {
             ChartQueryResult hit = cached.get();

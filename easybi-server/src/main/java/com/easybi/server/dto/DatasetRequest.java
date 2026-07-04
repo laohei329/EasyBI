@@ -13,7 +13,6 @@ public record DatasetRequest(
         @NotBlank String datasetType,
         @NotNull JsonNode queryConfig,
         String description,
-        String categoryId,
         Integer cacheTtl,
         /** 允许在 requireAuth=false 的公开仪表盘中使用 */
         Boolean publishSafe,

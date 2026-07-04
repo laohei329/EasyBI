@@ -53,7 +53,6 @@ class PublicQueryControllerMvcTest {
     private static BiDashboard publishedDashboard() {
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
-        dashboard.setTenantId("default");
         dashboard.setIsPublished(1);
         dashboard.setPublishConfig("{\"requireAuth\":false}");
         return dashboard;
@@ -91,6 +90,22 @@ class PublicQueryControllerMvcTest {
                         .content("{}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("Authentication required for this published dashboard"));
+    }
+
+    @Test
+    void query_returns403WhenAclDeniesAnonymous() throws Exception {
+        BiDashboard dashboard = publishedDashboard();
+        when(clientIpResolver.resolve(any())).thenReturn("127.0.0.1");
+        when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
+        when(publishedDashboardQueryService.queryPublishedDashboard(
+                eq(dashboard), any(), any(), any()))
+                .thenThrow(new BizException(403, "This dashboard requires authentication"));
+
+        mockMvc.perform(post("/api/v1/public/dashboards/" + VALID_PUBLISH_TOKEN + "/query")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("This dashboard requires authentication"));
     }
 
     @Test

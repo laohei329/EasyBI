@@ -7,6 +7,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
@@ -16,9 +17,7 @@ import static org.mockito.Mockito.when;
 class DashboardAccessPolicyTest {
 
     @Mock
-    TenantGuard tenantGuard;
-    @Mock
-    PermissionChecker permissionChecker;
+    ResourceGuard resourceGuard;
     @Mock
     ResourceAccessService resourceAccessService;
 
@@ -26,36 +25,54 @@ class DashboardAccessPolicyTest {
 
     @BeforeEach
     void setUp() {
-        policy = new DashboardAccessPolicy(tenantGuard, permissionChecker, resourceAccessService);
+        policy = new DashboardAccessPolicy(resourceGuard, resourceAccessService);
     }
 
     @Test
-    void requireView_managePermission_delegatesManageCheck() {
+    void requireView_delegatesReadCheck() {
         BiDashboard dashboard = dashboard("d1", true);
-        when(tenantGuard.requireDashboard("d1")).thenReturn(dashboard);
-        when(permissionChecker.hasPermission("dashboard:manage")).thenReturn(true);
+        when(resourceGuard.requireDashboard("d1")).thenReturn(dashboard);
 
         BiDashboard result = policy.requireView("d1");
 
         assertSame(dashboard, result);
-        verify(resourceAccessService).requireDashboardManage(dashboard);
+        verify(resourceAccessService).requireDashboardRead(dashboard);
     }
 
     @Test
-    void requireView_viewerPermission_delegatesViewCheck() {
+    void requireView_viewerPermission_delegatesReadCheck() {
         BiDashboard dashboard = dashboard("d1", true);
-        when(tenantGuard.requireDashboard("d1")).thenReturn(dashboard);
-        when(permissionChecker.hasPermission("dashboard:manage")).thenReturn(false);
+        when(resourceGuard.requireDashboard("d1")).thenReturn(dashboard);
 
         policy.requireView("d1");
 
-        verify(resourceAccessService).requireDashboardView(dashboard);
+        verify(resourceAccessService).requireDashboardRead(dashboard);
     }
 
     @Test
-    void canList_managePermission_returnsTrueWithoutAcl() {
-        when(permissionChecker.hasPermission("dashboard:manage")).thenReturn(true);
-        assertTrue(policy.canList(dashboard("d1", false)));
+    void canList_trueWhenViewAclAllows() {
+        BiDashboard dashboard = dashboard("d1", true);
+        when(resourceAccessService.canDashboardView(dashboard)).thenReturn(true);
+
+        assertTrue(policy.canList(dashboard));
+    }
+
+    @Test
+    void canList_trueWhenManageAclAllows() {
+        BiDashboard dashboard = dashboard("d1", false);
+        when(resourceAccessService.canDashboardView(dashboard)).thenReturn(false);
+        when(resourceAccessService.canDashboardManage(dashboard)).thenReturn(true);
+
+        assertTrue(policy.canList(dashboard));
+    }
+
+    @Test
+    void canList_falseWhenNeitherAclAllows() {
+        BiDashboard dashboard = dashboard("d1", false);
+        when(resourceAccessService.canDashboardView(dashboard)).thenReturn(false);
+        when(resourceAccessService.canDashboardManage(dashboard)).thenReturn(false);
+
+        assertFalse(policy.canList(dashboard));
     }
 
     private static BiDashboard dashboard(String id, boolean published) {

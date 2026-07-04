@@ -13,7 +13,7 @@ import java.util.Date;
 import java.util.UUID;
 
 /**
- * JWT 签发与解析（jjwt）。Token payload 含 {@code uid}、{@code tenantId}、{@code type}（access/refresh）、{@code jti}；
+ * JWT 签发与解析（jjwt）。Token payload 含 {@code uid}、{@code type}（access/refresh）、{@code jti}；
  * 角色/权限以 DB 实时加载，不写入 JWT。
  */
 @Component
@@ -33,31 +33,29 @@ public class JwtTokenProvider {
     }
 
     /** 签发 Access Token，用于 API 鉴权（含 jti 供会话撤销校验）。 */
-    public String createAccessToken(String userId, String username, String tenantId, String jti) {
+    public String createAccessToken(String userId, String username, String jti) {
         Instant now = Instant.now();
         Instant expiry = now.plusSeconds(properties.accessExpirationMinutes() * 60);
         String accessJti = jti != null && !jti.isBlank() ? jti : UUID.randomUUID().toString();
-        return buildToken(userId, username, tenantId, now, expiry, "access", accessJti);
+        return buildToken(userId, username, now, expiry, "access", accessJti);
     }
 
     /** 签发 Refresh Token，仅用于 {@code POST /auth/refresh}。 */
-    public String createRefreshToken(String userId, String username, String tenantId, String jti) {
+    public String createRefreshToken(String userId, String username, String jti) {
         Instant now = Instant.now();
         Instant expiry = now.plusSeconds(properties.refreshExpirationDays() * 86400);
         String tokenJti = jti != null && !jti.isBlank() ? jti : UUID.randomUUID().toString();
-        return buildToken(userId, username, tenantId, now, expiry, "refresh", tokenJti);
+        return buildToken(userId, username, now, expiry, "refresh", tokenJti);
     }
 
     public Instant refreshTokenExpiry() {
         return Instant.now().plusSeconds(properties.refreshExpirationDays() * 86400L);
     }
 
-    private String buildToken(String userId, String username, String tenantId,
-                              Instant issuedAt, Instant expiry, String type, String jti) {
+    private String buildToken(String userId, String username, Instant issuedAt, Instant expiry, String type, String jti) {
         var builder = Jwts.builder()
                 .subject(username)
                 .claim("uid", userId)
-                .claim("tenantId", tenantId != null ? tenantId : "default")
                 .claim("type", type)
                 .issuedAt(Date.from(issuedAt))
                 .expiration(Date.from(expiry));

@@ -10,6 +10,7 @@ import com.easybi.server.security.PermissionChecker;
 import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.UserContextService;
 import com.easybi.server.service.dashboard.DashboardCrudService;
+import com.easybi.server.service.dashboard.DashboardPublishService;
 import com.easybi.server.service.dashboard.DashboardSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,11 +49,11 @@ class DashboardDeleteTest {
     @Mock
     PublishedDashboardAccess publishedDashboardAccess;
     @Mock
-    CategoryService categoryService;
-    @Mock
     com.easybi.server.service.query.QueryCacheInvalidator queryCacheInvalidator;
     @Mock
     DashboardAccessPolicy dashboardAccessPolicy;
+    @Mock
+    DashboardPublishService publishService;
 
     DashboardSupport support;
     DashboardCrudService crudService;
@@ -63,15 +64,14 @@ class DashboardDeleteTest {
                 dashboardMapper, chartMapper, versionMapper, objectMapper,
                 chartConfigValidation, resourceAccessService, userContextService, dashboardEventPublisher);
         crudService = new DashboardCrudService(
-                support, dashboardAccessPolicy, permissionChecker, userContextService,
-                categoryService, publishedDashboardAccess, queryCacheInvalidator);
+                support, dashboardAccessPolicy, userContextService,
+                publishedDashboardAccess, queryCacheInvalidator, publishService);
     }
 
     @Test
     void delete_softDeletesAndClearsPublish() {
         BiDashboard d = new BiDashboard();
         d.setId("d1");
-        d.setTenantId("default");
         d.setVersion(1);
         d.setIsPublished(1);
         d.setPublishToken("tok");

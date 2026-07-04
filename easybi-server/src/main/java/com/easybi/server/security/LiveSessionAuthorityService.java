@@ -42,8 +42,39 @@ public class LiveSessionAuthorityService {
         return authority.userDetails();
     }
 
+    /**
+     * 构建认证用 UserDetails（不含密码哈希，适用于 JWT 过滤器 / WebSocket / 异步任务）。
+     */
+    public EasyBiUserDetails resolveAuthenticationDetails(String userId) {
+        LiveAuthority authority = resolveLiveAuthority(userId);
+        EasyBiUserDetails src = authority.userDetails();
+        return withoutPasswordHash(src);
+    }
+
     public List<String> resolveLivePermissions(String userId) {
-        return permissionResolver.resolveForUser(userId);
+        return permissionResolver.mergePermissions(roleMapper.findByUserId(userId));
+    }
+
+    /**
+     * 从已加载的 {@link BiUser} 构建 UserDetails（含密码哈希，供登录认证使用）。
+     */
+    public EasyBiUserDetails resolveUserDetails(BiUser user) {
+        var userRoles = roleMapper.findByUserId(user.getId());
+        List<String> roles = userRoles.stream().map(BiRole::getName).toList();
+        List<String> roleIds = userRoles.stream().map(BiRole::getId).toList();
+        List<String> permissions = permissionResolver.mergePermissions(userRoles);
+        boolean active = "active".equalsIgnoreCase(user.getStatus());
+        boolean skipRowLevel = AuthorityFlags.skipRowLevel(roleIds);
+        return new EasyBiUserDetails(
+                user.getId(),
+                user.getUsername(),
+                user.getPasswordHash(),
+                roles,
+                roleIds,
+                permissions,
+                active,
+                user.getDataScope(),
+                skipRowLevel);
     }
 
     private LiveAuthority resolveLiveAuthority(String userId) {
@@ -51,24 +82,22 @@ public class LiveSessionAuthorityService {
         if (user == null || !"active".equalsIgnoreCase(user.getStatus())) {
             throw new BizException(401, "Unauthorized");
         }
-        var userRoles = roleMapper.findByUserId(userId);
-        List<String> roles = userRoles.stream().map(BiRole::getName).toList();
-        List<String> roleIds = userRoles.stream().map(BiRole::getId).toList();
-        List<String> permissions = permissionResolver.resolveForUser(userId);
-        boolean skipRowLevel = roles.stream().anyMatch("admin"::equalsIgnoreCase);
-        EasyBiUserDetails details = new EasyBiUserDetails(
-                user.getId(),
-                user.getUsername(),
-                user.getPasswordHash(),
-                roles,
-                roleIds,
-                permissions,
-                true,
-                user.getDataScope(),
-                skipRowLevel,
-                user.getTenantId());
+        EasyBiUserDetails details = resolveUserDetails(user);
         boolean mustChangePassword = SeedCredentials.isSeedPassword(user.getPasswordHash());
         return new LiveAuthority(user, details, mustChangePassword);
+    }
+
+    private static EasyBiUserDetails withoutPasswordHash(EasyBiUserDetails src) {
+        return new EasyBiUserDetails(
+                src.getUserId(),
+                src.getUsername(),
+                "",
+                src.getRoles(),
+                src.getRoleIds(),
+                src.getPermissions(),
+                src.isEnabled(),
+                src.getDataScopeJson(),
+                src.isSkipRowLevel());
     }
 
     private static AuthSessionResponse toSessionResponse(LiveAuthority authority) {
@@ -79,7 +108,6 @@ public class LiveSessionAuthorityService {
                 0,
                 details.getUsername(),
                 user.getDisplayName() != null ? user.getDisplayName() : details.getUsername(),
-                details.getTenantId(),
                 details.getRoles(),
                 details.getPermissions(),
                 authority.mustChangePassword(),

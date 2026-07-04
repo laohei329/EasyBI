@@ -52,12 +52,12 @@ public class UserContextService {
         return details != null ? details.getUserId() : "__anonymous__";
     }
 
-    public String currentTenantId() {
+    public EasyBiUserDetails requireAuthenticatedUser() {
         EasyBiUserDetails details = currentUser();
-        if (details != null && details.getTenantId() != null && !details.getTenantId().isBlank()) {
-            return details.getTenantId();
+        if (details == null) {
+            throw new BizException(401, "Authentication required");
         }
-        return com.easybi.common.EasyBIConstants.DEFAULT_TENANT_ID;
+        return details;
     }
 
     private EasyBiUserDetails currentUser() {

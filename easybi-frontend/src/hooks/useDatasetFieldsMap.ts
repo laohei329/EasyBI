@@ -5,10 +5,13 @@ import { queryKeys } from '../api/queryKeys';
 import type { DatasetField } from '../types/dataset';
 
 /** 按 datasetId 批量拉取字段元数据（下钻查询展示名解析等） */
-export function useDatasetFieldsMap(datasetIds: string[]): Record<string, DatasetField[]> {
+export function useDatasetFieldsMap(
+  datasetIds: string[],
+  enabled = true,
+): Record<string, DatasetField[]> {
   const uniqueIds = useMemo(
-    () => [...new Set(datasetIds.filter((id): id is string => !!id?.trim()))],
-    [datasetIds],
+    () => (enabled ? [...new Set(datasetIds.filter((id): id is string => !!id?.trim()))] : []),
+    [datasetIds, enabled],
   );
 
   const queries = useQueries({
@@ -16,6 +19,7 @@ export function useDatasetFieldsMap(datasetIds: string[]): Record<string, Datase
       queryKey: queryKeys.datasetFields(id),
       queryFn: () => fetchDataset(id),
       staleTime: 60_000,
+      enabled,
     })),
   });
 

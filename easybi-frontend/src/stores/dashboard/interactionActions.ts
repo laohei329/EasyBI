@@ -2,8 +2,14 @@ import { applyGlobalFilterChange } from '../../utils/globalFilterState';
 import { clearCascadeDescendantFilters } from '../../utils/filterCascade';
 import type { DashboardDetail } from '../../types/dashboard';
 import type { DashboardSetState, DashboardGetState, LinkageFilterState, LoadDashboardOptions, DesignerSliceData } from './types';
+import { normalizeLayoutMode } from '../../utils/dashboardLayoutUtils';
 import { buildSliceFromDetail, captureSlice, initialState } from './sliceBuilders';
 import { defaultLayout } from '../../pages/dashboard/dashboardLayout';
+
+function normalizeSliceLayoutMode(slice: DesignerSliceData): DesignerSliceData {
+  const layoutMode = normalizeLayoutMode(slice.layoutConfig, slice.layoutMode);
+  return layoutMode === slice.layoutMode ? slice : { ...slice, layoutMode };
+}
 
 const MAX_SLICE_CACHE = 5;
 const sliceAccessOrder: string[] = [];
@@ -50,30 +56,14 @@ export function createSessionActions(set: DashboardSetState, get: DashboardGetSt
       }
       if (!fromServer && sliceCache[d.id]) {
         touchSliceAccess(d.id);
-        set({ ...sliceCache[d.id], dashboardId: d.id, sliceCache });
+        const cached = normalizeSliceLayoutMode(sliceCache[d.id]);
+        set({ ...cached, dashboardId: d.id, sliceCache });
         return;
       }
-      const built = buildSliceFromDetail(d);
+      const built = normalizeSliceLayoutMode(buildSliceFromDetail(d));
       touchSliceAccess(d.id);
       set({
-        name: built.name,
-        description: built.description,
-        version: built.version,
-        layoutConfig: built.layoutConfig,
-        themeConfig: built.themeConfig,
-        charts: built.charts,
-        selectedWidgetId: built.selectedWidgetId,
-        configWidgetId: built.configWidgetId,
-        globalFilters: built.globalFilters,
-        linkageHighlight: built.linkageHighlight,
-        linkageFilter: built.linkageFilter,
-        drillStacks: built.drillStacks,
-        tabActiveKeys: built.tabActiveKeys,
-        history: built.history,
-        historyIndex: built.historyIndex,
-        historyWidgetId: built.historyWidgetId,
-        dirty: built.dirty,
-        layoutPatchEpoch: built.layoutPatchEpoch,
+        ...built,
         dashboardId: d.id,
         sliceCache,
       });
@@ -102,7 +92,7 @@ export function createSessionActions(set: DashboardSetState, get: DashboardGetSt
 
     setVersion: (v: number) => set({ version: v }),
 
-    markClean: () => set({ dirty: false }),
+    markClean: () => set({ dirty: false, layoutDirty: false }),
   };
 }
 

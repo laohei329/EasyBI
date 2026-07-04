@@ -18,6 +18,21 @@ export interface ChartEditorCapabilities {
   showPivotTotals: boolean;
 }
 
+/** 字段槽位用 editor 元数据：插件未加载时回退 chartTypeRequirements */
+export function resolveChartEditorMeta(chartType?: ChartType): ChartEditorMeta | undefined {
+  if (!chartType) return undefined;
+  const pluginMeta = getChartPlugin(chartType)?.editor;
+  if (pluginMeta) return pluginMeta;
+  const caps = resolveEditorCapabilities(chartType);
+  return {
+    showDimensions: caps.showDimensions,
+    showMeasures: caps.showMeasures,
+    showSeries: caps.showSeries,
+    showRows: caps.showRows,
+    showColumns: caps.showColumns,
+  };
+}
+
 /** 从 chartTypeRequirements 契约 + 插件 editor 元数据解析 UI 能力 */
 export function resolveEditorCapabilities(chartType?: ChartType): ChartEditorCapabilities {
   const req = getChartTypeRequirement(chartType);

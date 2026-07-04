@@ -18,16 +18,18 @@ function fieldIcon(dataType: string): string {
 
 interface Props {
   datasetId?: string;
+  /** 仅可编辑时拉取数据集字段 */
+  canEdit?: boolean;
   /** 点击字段：由父组件决定落入哪个槽位 */
   onFieldClick: (field: DatasetField, role: 'dimension' | 'measure') => void;
 }
 
-export default function DatasetFieldPanel({ datasetId, onFieldClick }: Props) {
+export default function DatasetFieldPanel({ datasetId, canEdit = true, onFieldClick }: Props) {
   const [keyword, setKeyword] = useState('');
   const { data: dataset, isLoading } = useQuery({
     queryKey: queryKeys.datasetFields(datasetId),
     queryFn: () => fetchDataset(datasetId!),
-    enabled: !!datasetId,
+    enabled: canEdit && !!datasetId,
   });
 
   const filtered = useMemo(() => {

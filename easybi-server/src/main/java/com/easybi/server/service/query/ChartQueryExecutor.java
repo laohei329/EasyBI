@@ -9,7 +9,7 @@ import com.easybi.server.config.QueryProperties;
 import com.easybi.server.entity.BiDataSource;
 import com.easybi.server.entity.BiDataset;
 import com.easybi.server.security.ResourceAccessService;
-import com.easybi.server.security.TenantGuard;
+import com.easybi.server.security.ResourceGuard;
 import com.easybi.server.security.UserContextService;
 import com.easybi.server.service.ChartConfigValidationService;
 import com.easybi.server.service.DataSourceConfigHelper;
@@ -29,7 +29,7 @@ public class ChartQueryExecutor {
     private final ChartConfigValidationService chartConfigValidation;
     private final ResourceAccessService resourceAccessService;
     private final UserContextService userContextService;
-    private final TenantGuard tenantGuard;
+    private final ResourceGuard resourceGuard;
     private final QueryProperties queryProperties;
     private final QueryConcurrencyLimiter concurrencyLimiter;
     private final ChartQuerySupport chartQuerySupport;
@@ -40,7 +40,7 @@ public class ChartQueryExecutor {
                               ChartConfigValidationService chartConfigValidation,
                               ResourceAccessService resourceAccessService,
                               UserContextService userContextService,
-                              TenantGuard tenantGuard,
+                              ResourceGuard resourceGuard,
                               QueryProperties queryProperties,
                               QueryConcurrencyLimiter concurrencyLimiter,
                               ChartQuerySupport chartQuerySupport) {
@@ -50,25 +50,24 @@ public class ChartQueryExecutor {
         this.chartConfigValidation = chartConfigValidation;
         this.resourceAccessService = resourceAccessService;
         this.userContextService = userContextService;
-        this.tenantGuard = tenantGuard;
+        this.resourceGuard = resourceGuard;
         this.queryProperties = queryProperties;
         this.concurrencyLimiter = concurrencyLimiter;
         this.chartQuerySupport = chartQuerySupport;
     }
 
     public ChartQueryResult execute(ChartQueryRequest request) {
-        BiDataset dataset = tenantGuard.requireDataset(request.datasetId());
+        BiDataset dataset = resourceGuard.requireDataset(request.datasetId());
         resourceAccessService.requireDatasetView(request.datasetId());
-        String tenantId = userContextService.currentTenantId();
+        resourceAccessService.requireDataSourceView(dataset.getSourceId());
         String userId = userContextService.currentUserId();
-        BiDataSource source = tenantGuard.requireDataSource(dataset.getSourceId(), tenantId);
+        BiDataSource source = resourceGuard.requireDataSource(dataset.getSourceId());
         Set<String> allowedFields = chartConfigValidation.validateAndGetAllowed(
                 request.datasetId(), request.chartType(), request.chartConfig());
         return runQuery(
                 request,
                 dataset,
                 source,
-                tenantId,
                 userId,
                 allowedFields,
                 userContextService.currentDataScope(),
@@ -76,23 +75,22 @@ public class ChartQueryExecutor {
                 false);
     }
 
-    public ChartQueryResult executePublic(ChartQueryRequest request, String dashboardTenantId) {
+    public ChartQueryResult executePublic(ChartQueryRequest request) {
         String chartType = request.chartType();
         if (chartType == null || !ChartTypes.PUBLIC_ALLOWED.contains(chartType)) {
             throw new BizException(403, "Chart type not allowed on public dashboards: " + chartType);
         }
-        BiDataset dataset = tenantGuard.requireDatasetInTenant(request.datasetId(), dashboardTenantId);
+        BiDataset dataset = resourceGuard.requireDataset(request.datasetId());
         if (!dataset.publishSafeEnabled()) {
             throw new BizException(403, "Dataset not approved for public access");
         }
-        BiDataSource source = tenantGuard.requireDataSource(dataset.getSourceId(), dashboardTenantId);
+        BiDataSource source = resourceGuard.requireDataSource(dataset.getSourceId());
         Set<String> allowedFields = chartConfigValidation.validateAndGetAllowed(
                 request.datasetId(), request.chartType(), request.chartConfig());
         return runQuery(
                 request,
                 dataset,
                 source,
-                dashboardTenantId,
                 "__public__",
                 allowedFields,
                 null,
@@ -103,7 +101,6 @@ public class ChartQueryExecutor {
     private ChartQueryResult runQuery(ChartQueryRequest request,
                                       BiDataset dataset,
                                       BiDataSource source,
-                                      String tenantId,
                                       String userId,
                                       Set<String> allowedFields,
                                       JsonNode dataScope,
@@ -127,17 +124,16 @@ public class ChartQueryExecutor {
                         dataset.getCacheTtl() != null
                                 ? dataset.getCacheTtl()
                                 : queryProperties.defaultCacheTtlSeconds(),
-                        tenantId,
                         userId,
                         allowedFields,
                         dataScope,
                         skipRowLevel,
                         resolveChartRowLimit(dataset));
-                chartQuerySupport.auditQuery(tenantId, userId, request, result, null);
+                chartQuerySupport.auditQuery(userId, request, result, null);
                 return publicMode ? result.withoutExecutedSql() : result;
             });
         } catch (BizException e) {
-            chartQuerySupport.auditQuery(tenantId, userId, request, null, e.getMessage());
+            chartQuerySupport.auditQuery(userId, request, null, e.getMessage());
             throw e;
         }
     }

@@ -45,9 +45,15 @@ interface Props {
   widgetId: string;
   config: FilterConfig;
   datasetOptions: { value: string; label: string }[];
+  canEdit?: boolean;
 }
 
-export default function DesignerFilterPanel({ widgetId, config, datasetOptions }: Props) {
+export default function DesignerFilterPanel({
+  widgetId,
+  config,
+  datasetOptions,
+  canEdit = true,
+}: Props) {
   const charts = useDashboardStore((s) => s.charts);
   const layoutConfig = useDashboardStore((s) => s.layoutConfig);
   const updateWidgetConfig = useDashboardStore((s) => s.updateWidgetConfig);
@@ -126,7 +132,7 @@ export default function DesignerFilterPanel({ widgetId, config, datasetOptions }
   const { data: dataset } = useQuery({
     queryKey: queryKeys.datasetFields(datasetId),
     queryFn: () => fetchDataset(datasetId!),
-    enabled: !!datasetId,
+    enabled: canEdit && !!datasetId,
   });
 
   const dimensionFieldOptions = useMemo(
@@ -216,6 +222,7 @@ export default function DesignerFilterPanel({ widgetId, config, datasetOptions }
         {datasetId && fieldName && (
           <DatasetFieldPanel
             datasetId={datasetId}
+            canEdit={canEdit}
             onFieldClick={(field) => {
               form.setFieldsValue({
                 fieldName: field.fieldName,

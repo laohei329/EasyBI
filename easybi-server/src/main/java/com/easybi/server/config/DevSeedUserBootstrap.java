@@ -1,5 +1,6 @@
 package com.easybi.server.config;
 
+import com.easybi.common.constants.PermissionCatalog;
 import com.easybi.server.entity.BiUser;
 import com.easybi.server.mapper.BiUserMapper;
 import com.easybi.server.security.SeedCredentials;
@@ -36,8 +37,32 @@ public class DevSeedUserBootstrap implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
+        removeDuplicateSeedUsers();
+        ensureDefaultAdminRolePermissions();
         ensureDemoUser("user-admin", "admin", SeedCredentials.ADMIN_HASH, null, "role-admin");
         ensureDemoUser("user-viewer", "viewer", SeedCredentials.VIEWER_HASH, viewerDataScope(), "role-viewer");
+    }
+
+    /** 历史迁移可能留下同名 admin/viewer，导致登录 Ambiguous username。 */
+    private void removeDuplicateSeedUsers() {
+        int removedAdmin = jdbcTemplate.update(
+                "DELETE FROM bi_user WHERE username = 'admin' AND id <> 'user-admin'");
+        int removedViewer = jdbcTemplate.update(
+                "DELETE FROM bi_user WHERE username = 'viewer' AND id <> 'user-viewer'");
+        if (removedAdmin > 0 || removedViewer > 0) {
+            log.warn("Removed duplicate seed users (admin={}, viewer={})", removedAdmin, removedViewer);
+        }
+    }
+
+    /** 本地库若仍为旧 V1 admin 权限，补全 user:manage / role:manage（无需单独 V2 迁移）。 */
+    private void ensureDefaultAdminRolePermissions() {
+        int updated = jdbcTemplate.update(
+                "UPDATE bi_role SET permissions = ? WHERE id = 'role-admin' AND permissions <> ?",
+                PermissionCatalog.ADMIN_ROLE_JSON,
+                PermissionCatalog.ADMIN_ROLE_JSON);
+        if (updated > 0) {
+            log.info("Dev admin role permissions synced (user:manage / role:manage)");
+        }
     }
 
     private void ensureDemoUser(String id, String username, String passwordHash,
@@ -46,7 +71,6 @@ public class DevSeedUserBootstrap implements ApplicationRunner {
         if (existing == null) {
             BiUser user = new BiUser();
             user.setId(id);
-            user.setTenantId("default");
             user.setUsername(username);
             user.setPasswordHash(passwordHash);
             user.setDisplayName(username.equals("admin") ? "Administrator" : "Viewer");

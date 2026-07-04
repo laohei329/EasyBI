@@ -1,8 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { ChartQueryResult } from '../types/chart';
 import type { DashboardDetail, DashboardLayout } from '../types/dashboard';
 import type { DrillStackEntry } from '../types/interaction';
 import type { GlobalFilterValue, LinkageFilterState } from '../stores/useDashboardStore';
+import {
+  iterateFilterWidgets,
+  measureDashboardGridContainerWidth,
+  resolveViewerGridWidth,
+} from '../utils/dashboardLayoutUtils';
 import {
   buildDashboardQueryBody,
   withVisibleWidgetIds,
@@ -16,6 +21,8 @@ import {
 export interface DashboardRuntimeOptions {
   /** 启用联动/下钻状态（查看器）；公开页为 false */
   enableInteraction?: boolean;
+  /** 是否拉取数据集字段（公开页勿用，会触发 401 并重定向登录） */
+  loadDatasetFields?: boolean;
 }
 
 /** 查看器 / 公开页共用的筛选、Tab、queryBody 初始化。 */
@@ -25,6 +32,7 @@ export function useDashboardRuntime(
   options: DashboardRuntimeOptions = {},
 ) {
   const enableInteraction = options.enableInteraction ?? false;
+  const loadDatasetFields = options.loadDatasetFields ?? true;
   const [globalFilters, setGlobalFilters] = useState<GlobalFilterValue[]>([]);
   const [linkageFilter, setLinkageFilter] = useState<LinkageFilterState | null>(null);
   const [drillStacks, setDrillStacks] = useState<Record<string, DrillStackEntry[]>>({});
@@ -32,15 +40,13 @@ export function useDashboardRuntime(
 
   useEffect(() => {
     if (!dashboard) return;
-    const filters = dashboard.layoutConfig.widgets
-      .filter((w) => w.type === 'filter')
-      .map((w) => ({
-        widgetId: w.id,
-        fieldName: (w.config as { fieldName?: string })?.fieldName ?? '',
-        value: '',
-        valueTo: '',
-      }))
-      .filter((f) => f.fieldName);
+    const filters: GlobalFilterValue[] = [];
+    iterateFilterWidgets(dashboard.layoutConfig, (w) => {
+      const fieldName = (w.config as { fieldName?: string })?.fieldName ?? '';
+      if (fieldName) {
+        filters.push({ widgetId: w.id, fieldName, value: '', valueTo: '' });
+      }
+    });
     const fromUrl = globalFiltersFromSearchParams(dashboard.layoutConfig, searchParams);
     setGlobalFilters(mergeGlobalFiltersWithParams(filters, fromUrl));
     if (enableInteraction) {
@@ -58,8 +64,11 @@ export function useDashboardRuntime(
   }, [dashboard, searchParams, enableInteraction]);
 
   const datasetIds = useMemo(
-    () => dashboard?.charts.map((c) => c.datasetId).filter((id): id is string => !!id) ?? [],
-    [dashboard?.charts],
+    () =>
+      loadDatasetFields
+        ? (dashboard?.charts.map((c) => c.datasetId).filter((id): id is string => !!id) ?? [])
+        : [],
+    [dashboard?.charts, loadDatasetFields],
   );
   const datasetFieldsByDatasetId = useDatasetFieldsMap(datasetIds);
 
@@ -108,18 +117,44 @@ export function useDashboardRuntime(
   };
 }
 
-export function useGridWidth(containerRef: RefObject<HTMLElement | null>, deps: unknown[] = []) {
-  const [gridWidth, setGridWidth] = useState(900);
+export type DashboardGridWidthMode = 'design' | 'view';
+
+export interface UseDashboardGridWidthOptions {
+  layout?: DashboardLayout | null;
+  mode?: DashboardGridWidthMode;
+}
+
+export function useDashboardGridWidth(
+  containerRef: RefObject<HTMLElement | null>,
+  deps: unknown[] = [],
+  options?: UseDashboardGridWidthOptions,
+) {
+  const [widths, setWidths] = useState({ gridWidth: 900, containerWidth: 900 });
+  const mode = options?.mode ?? 'design';
+  const designWidth = options?.layout?.grid?.designWidth;
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const update = () => setGridWidth(Math.max(320, el.clientWidth - 16));
+    const layout = options?.layout;
+    const update = () => {
+      const containerWidth = measureDashboardGridContainerWidth(el);
+      const gridWidth =
+        mode === 'view'
+          ? resolveViewerGridWidth(containerWidth, layout)
+          : containerWidth;
+      setWidths({ gridWidth, containerWidth });
+    };
     update();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, deps);
-  return gridWidth;
+  }, [mode, designWidth, ...deps]);
+
+  return widths;
 }
 
 export type { DashboardLayout };

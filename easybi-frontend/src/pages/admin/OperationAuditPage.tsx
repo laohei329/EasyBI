@@ -223,7 +223,7 @@ export default function OperationAuditPage() {
         ]}
       />
       <Typography.Paragraph type="secondary" style={{ marginTop: 16, marginBottom: 0 }}>
-        仅展示当前租户审计记录。查询审计 SQL 为预览截断，完整 SQL 存于 bi_query_log。
+        仅展示审计记录。查询审计 SQL 为预览截断，完整 SQL 存于 bi_query_log。
       </Typography.Paragraph>
     </Card>
   );

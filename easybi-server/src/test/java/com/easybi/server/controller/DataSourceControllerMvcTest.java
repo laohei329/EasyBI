@@ -2,6 +2,7 @@ package com.easybi.server.controller;
 
 import com.easybi.common.exception.BizException;
 import com.easybi.metadata.adapter.model.ConnectionTestResult;
+import com.easybi.server.config.AopMvcTestConfig;
 import com.easybi.server.config.GlobalExceptionHandler;
 import com.easybi.server.dto.DataSourceConfigDto;
 import com.easybi.server.dto.DataSourceRequest;
@@ -40,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = DataSourceController.class)
 @AutoConfigureMockMvc(addFilters = false)
-@Import(GlobalExceptionHandler.class)
+@Import({GlobalExceptionHandler.class, AopMvcTestConfig.class})
 class DataSourceControllerMvcTest {
 
     @Autowired
@@ -64,9 +65,10 @@ class DataSourceControllerMvcTest {
             new DataSourceConfigDto("127.0.0.1", 3306, "demo", "root", null, "demo", null, null, null),
             10,
             30_000,
-            null,
             LocalDateTime.now(),
-            LocalDateTime.now());
+            LocalDateTime.now(),
+            true,
+            true);
 
     @BeforeEach
     void authAsDatasourceViewer() {
@@ -74,7 +76,7 @@ class DataSourceControllerMvcTest {
                 "user-1", "viewer", "",
                 List.of("viewer"), List.of("role-viewer"),
                 List.of("datasource:view"),
-                true, null, true, "default");
+                true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
     }
@@ -112,7 +114,7 @@ class DataSourceControllerMvcTest {
                 "admin-1", "admin", "",
                 List.of("admin"), List.of("role-admin"),
                 List.of("datasource:view", "datasource:manage"),
-                true, null, true, "default");
+                true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(admin, null, admin.getAuthorities()));
 
@@ -121,8 +123,7 @@ class DataSourceControllerMvcTest {
                 "mysql",
                 new DataSourceConfigDto("127.0.0.1", 3306, "demo", "root", "secret", "demo", null, null, null),
                 10,
-                30_000,
-                null);
+                30_000);
         when(dataSourceService.create(any())).thenReturn(DS);
 
         mockMvc.perform(post("/api/v1/datasources")
@@ -142,8 +143,7 @@ class DataSourceControllerMvcTest {
                 "mysql",
                 new DataSourceConfigDto("127.0.0.1", 3306, "demo", "root", "secret", "demo", null, null, null),
                 10,
-                30_000,
-                null);
+                30_000);
 
         mockMvc.perform(post("/api/v1/datasources")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -157,7 +157,7 @@ class DataSourceControllerMvcTest {
                 "admin-1", "admin", "",
                 List.of("admin"), List.of("role-admin"),
                 List.of("datasource:view", "datasource:manage"),
-                true, null, true, "default");
+                true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(admin, null, admin.getAuthorities()));
 
@@ -166,8 +166,7 @@ class DataSourceControllerMvcTest {
                 "mysql",
                 new DataSourceConfigDto("127.0.0.1", 3306, "demo", "root", null, "demo", null, null, null),
                 10,
-                30_000,
-                null);
+                30_000);
         when(dataSourceService.update(eq("ds-1"), any())).thenReturn(DS);
 
         mockMvc.perform(put("/api/v1/datasources/ds-1")
@@ -182,7 +181,7 @@ class DataSourceControllerMvcTest {
                 "admin-1", "admin", "",
                 List.of("admin"), List.of("role-admin"),
                 List.of("datasource:view", "datasource:manage"),
-                true, null, true, "default");
+                true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(admin, null, admin.getAuthorities()));
 
@@ -198,7 +197,7 @@ class DataSourceControllerMvcTest {
                 "admin-1", "admin", "",
                 List.of("admin"), List.of("role-admin"),
                 List.of("datasource:view", "datasource:manage"),
-                true, null, true, "default");
+                true, null, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(admin, null, admin.getAuthorities()));
 
@@ -207,8 +206,7 @@ class DataSourceControllerMvcTest {
                 "mysql",
                 new DataSourceConfigDto("127.0.0.1", 3306, "demo", "root", "secret", "demo", null, null, null),
                 10,
-                30_000,
-                null);
+                30_000);
         when(dataSourceService.testConnection(any()))
                 .thenReturn(new ConnectionTestResult(true, "ok", 12L));
 

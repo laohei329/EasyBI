@@ -26,22 +26,6 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-/** 同步导出（小数据量，阻塞至响应返回） */
-export async function exportChartExcel(
-  chartId: string,
-  filename: string,
-  queryBody?: DashboardQueryBody,
-): Promise<void> {
-  const body = buildBody(chartId, queryBody);
-  const res = await request.post(`/export/chart/${chartId}/excel`, body, {
-    responseType: 'blob',
-  });
-  const blob = new Blob([res.data], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
-  triggerBlobDownload(blob, filename);
-}
-
 export async function submitChartExportAsync(
   chartId: string,
   queryBody?: DashboardQueryBody,

@@ -13,7 +13,8 @@ import com.easybi.server.entity.BiChart;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.entity.BiDashboardVersion;
 import com.easybi.server.security.DashboardAccessPolicy;
-import com.easybi.server.security.ResourceAccessService;
+import com.easybi.server.service.dashboard.DashboardPublishService;
+import org.springframework.context.annotation.Lazy;
 import com.easybi.server.service.query.QueryCacheInvalidator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -36,13 +37,16 @@ public class DashboardVersionService {
     private final DashboardSupport support;
     private final DashboardAccessPolicy dashboardAccessPolicy;
     private final QueryCacheInvalidator queryCacheInvalidator;
+    private final DashboardPublishService publishService;
 
     public DashboardVersionService(DashboardSupport support,
                                    DashboardAccessPolicy dashboardAccessPolicy,
-                                   QueryCacheInvalidator queryCacheInvalidator) {
+                                   QueryCacheInvalidator queryCacheInvalidator,
+                                   @Lazy DashboardPublishService publishService) {
         this.support = support;
         this.dashboardAccessPolicy = dashboardAccessPolicy;
         this.queryCacheInvalidator = queryCacheInvalidator;
+        this.publishService = publishService;
     }
 
     public List<DashboardVersionSummary> listVersions(String id) {
@@ -98,6 +102,7 @@ public class DashboardVersionService {
                 }
             }
             support.validateLayoutChartRefs(normLayout, rolledCharts);
+            publishService.requireAnonymousPublishSafeForCharts(dashboard, rolledCharts);
             dashboard.setLayoutConfig(normLayout.toString());
             if (snapshot.has("themeConfig") && !snapshot.get("themeConfig").isNull()) {
                 JsonNode theme = snapshot.get("themeConfig");
@@ -149,7 +154,7 @@ public class DashboardVersionService {
                 }
             }
             VersionResponse response = new VersionResponse(id, dashboard.getVersion());
-            queryCacheInvalidator.evictAfterDashboardMutation(dashboard.getTenantId(), rolledCharts);
+            queryCacheInvalidator.evictAfterDashboardMutation(rolledCharts);
             support.notifyDashboardUpdated(dashboard, "rollback");
             return response;
         } catch (BizException e) {

@@ -71,10 +71,11 @@ public class DashboardQueryService {
             Map<String, List<RuntimeFilterDto>> chartFilters,
             Map<String, JsonNode> chartConfigOverrides,
             List<DraftChartQueryDto> draftCharts) {
-        BiDashboard dashboard = dashboardAccessPolicy.requireView(dashboardId);
+        dashboardAccessPolicy.requireView(dashboardId);
+        requireDesignerQueryManageIfNeeded(dashboardId, chartConfigOverrides, draftCharts);
         return executeBatch(
                 dashboardId, widgetIds, runtimeFilters, chartFilters, chartConfigOverrides, draftCharts,
-                false, dashboard.getTenantId());
+                false);
     }
 
     public List<ChartQueryResult> executeBatch(
@@ -84,8 +85,7 @@ public class DashboardQueryService {
             Map<String, List<RuntimeFilterDto>> chartFilters,
             Map<String, JsonNode> chartConfigOverrides,
             List<DraftChartQueryDto> draftCharts,
-            boolean publicExecute,
-            String dashboardTenantId) {
+            boolean publicExecute) {
         if (widgetIds != null && widgetIds.isEmpty()) {
             return List.of();
         }
@@ -108,7 +108,7 @@ public class DashboardQueryService {
                         SecurityContextHolder.setContext(securityContext);
                         try {
                             return executeSavedChart(chart, runtimeFilters, chartFilters, chartConfigOverrides,
-                                    publicExecute, dashboardTenantId, explicitWidgetFilter, auditUserId);
+                                    publicExecute, explicitWidgetFilter, auditUserId);
                         } finally {
                             SecurityContextHolder.clearContext();
                         }
@@ -124,7 +124,7 @@ public class DashboardQueryService {
         } else {
             for (BiChart chart : eligible) {
                 for (ChartQueryResult result : executeSavedChart(chart, runtimeFilters, chartFilters,
-                        chartConfigOverrides, publicExecute, dashboardTenantId, explicitWidgetFilter, auditUserId)) {
+                        chartConfigOverrides, publicExecute, explicitWidgetFilter, auditUserId)) {
                     results.add(result);
                     queriedChartIds.add(result.chartId());
                 }
@@ -154,7 +154,7 @@ public class DashboardQueryService {
                     req = chartQuerySupport.buildRequest(
                             draft.chartId(), draft.datasetId(), chartType, config);
                     results.add(publicExecute
-                            ? chartQueryExecutor.executePublic(req, dashboardTenantId)
+                            ? chartQueryExecutor.executePublic(req)
                             : chartQueryExecutor.execute(req));
                     queriedChartIds.add(draft.chartId());
                 } catch (BizException e) {
@@ -162,11 +162,11 @@ public class DashboardQueryService {
                         log.warn("Skip public draft chart {}: {}", draft.chartId(), e.getMessage());
                         continue;
                     }
-                    results.add(buildFailureResult(dashboardTenantId, auditUserId,
+                    results.add(buildFailureResult(auditUserId,
                             failureRequest(draft, req), e, req != null));
                     queriedChartIds.add(draft.chartId());
                 } catch (Exception e) {
-                    results.add(buildFailureResult(dashboardTenantId, auditUserId,
+                    results.add(buildFailureResult(auditUserId,
                             failureRequest(draft, req), e, req != null));
                     queriedChartIds.add(draft.chartId());
                 }
@@ -181,7 +181,6 @@ public class DashboardQueryService {
             Map<String, List<RuntimeFilterDto>> chartFilters,
             Map<String, JsonNode> chartConfigOverrides,
             boolean publicExecute,
-            String dashboardTenantId,
             boolean explicitWidgetFilter,
             String auditUserId) {
         ChartQueryRequest req = null;
@@ -193,7 +192,7 @@ public class DashboardQueryService {
             config = filterMerger.merge(config, perChart);
             req = chartQuerySupport.buildRequest(chart.getId(), chart.getDatasetId(), chartType, config);
             ChartQueryResult result = publicExecute
-                    ? chartQueryExecutor.executePublic(req, dashboardTenantId)
+                    ? chartQueryExecutor.executePublic(req)
                     : chartQueryExecutor.execute(req);
             return List.of(result);
         } catch (BizException e) {
@@ -201,10 +200,10 @@ public class DashboardQueryService {
                 log.warn("Skip public chart {}: {}", chart.getId(), e.getMessage());
                 return List.of();
             }
-            return List.of(buildFailureResult(dashboardTenantId, auditUserId,
+            return List.of(buildFailureResult(auditUserId,
                     failureRequest(chart, req), e, req != null));
         } catch (Exception e) {
-            return List.of(buildFailureResult(dashboardTenantId, auditUserId,
+            return List.of(buildFailureResult(auditUserId,
                     failureRequest(chart, req), e, req != null));
         }
     }
@@ -219,7 +218,6 @@ public class DashboardQueryService {
     }
 
     private ChartQueryResult buildFailureResult(
-            String tenantId,
             String userId,
             ChartQueryRequest request,
             Exception e,
@@ -230,7 +228,7 @@ public class DashboardQueryService {
         }
         log.warn("Chart query failed for {}: {}", request.chartId(), message);
         if (!alreadyAudited) {
-            chartQuerySupport.auditQuery(tenantId, userId, request, null, message);
+            chartQuerySupport.auditQuery(userId, request, null, message);
         }
         return ChartQueryResult.withError(request.chartId(), message);
     }
@@ -251,5 +249,15 @@ public class DashboardQueryService {
         String chartType = draft.chartType() != null ? draft.chartType() : "unknown";
         return chartQuerySupport.buildRequest(
                 draft.chartId(), draft.datasetId(), chartType, objectMapper.createObjectNode());
+    }
+
+    private void requireDesignerQueryManageIfNeeded(String dashboardId,
+                                                    Map<String, JsonNode> chartConfigOverrides,
+                                                    List<DraftChartQueryDto> draftCharts) {
+        boolean needsManage = (chartConfigOverrides != null && !chartConfigOverrides.isEmpty())
+                || (draftCharts != null && !draftCharts.isEmpty());
+        if (needsManage) {
+            dashboardAccessPolicy.requireEdit(dashboardId);
+        }
     }
 }

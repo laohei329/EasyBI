@@ -86,19 +86,22 @@ export function validateForeignChartFields(
   if (chartType !== 'kpi' && config.kpiCompare != null) {
     issues.push({ field: 'kpiCompare', message: 'kpiCompare 仅适用于 KPI 图' });
   }
+  if (chartType !== 'kpi' && config.kpiStyle != null) {
+    issues.push({ field: 'kpiStyle', message: 'kpiStyle 仅适用于 KPI 图' });
+  }
   if (chartType !== 'combo' && (config.comboSeries?.length ?? 0) > 0) {
     issues.push({ field: 'comboSeries', message: 'comboSeries 仅适用于组合图' });
   }
 
   if (family !== 'pivot') {
     if (countFilledDims(config.rows) > 0) {
-      issues.push({ field: 'rows', message: 'rows 仅适用于交叉表' });
+      issues.push({ field: 'rows', message: 'rows 仅适用于透视表' });
     }
     if (countFilledDims(config.columns) > 0) {
-      issues.push({ field: 'columns', message: 'columns 仅适用于交叉表' });
+      issues.push({ field: 'columns', message: 'columns 仅适用于透视表' });
     }
     if (config.pivotTotals != null) {
-      issues.push({ field: 'pivotTotals', message: 'pivotTotals 仅适用于交叉表' });
+      issues.push({ field: 'pivotTotals', message: 'pivotTotals 仅适用于透视表' });
     }
   }
 

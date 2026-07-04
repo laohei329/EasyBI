@@ -11,7 +11,6 @@ public class BiQueryLog {
 
     @TableId
     private String id;
-    private String tenantId;
     private String userId;
     private String chartId;
     private String datasetId;
@@ -32,13 +31,6 @@ public class BiQueryLog {
         this.id = id;
     }
 
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
-    }
 
     public String getUserId() {
         return userId;

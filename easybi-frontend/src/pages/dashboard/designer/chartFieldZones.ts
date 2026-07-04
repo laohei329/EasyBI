@@ -46,10 +46,10 @@ export function getChartFieldZones(
   const zones: FieldZoneDef[] = [];
 
   if (editor.showRows) {
-    zones.push({ key: 'rows', label: '行维度', hint: '交叉表行', accept: 'dimension' });
+    zones.push({ key: 'rows', label: '行维度', hint: '透视表行', accept: 'dimension' });
   }
   if (editor.showColumns) {
-    zones.push({ key: 'columns', label: '列维度', hint: '交叉表列', accept: 'dimension' });
+    zones.push({ key: 'columns', label: '列维度', hint: '透视表列', accept: 'dimension' });
   }
   if (editor.showDimensions && !editor.showRows) {
     zones.push({

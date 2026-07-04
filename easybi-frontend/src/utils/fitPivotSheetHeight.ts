@@ -1,6 +1,6 @@
 import type { SpreadSheet } from '@antv/s2';
 
-/** 按交叉表内容高度收缩画布，避免少量数据时出现大块空白滚动区 */
+/** 按透视表内容高度收缩画布，避免少量数据时出现大块空白滚动区 */
 export async function fitPivotSheetHeight(
   s2: SpreadSheet,
   host: HTMLElement | null,

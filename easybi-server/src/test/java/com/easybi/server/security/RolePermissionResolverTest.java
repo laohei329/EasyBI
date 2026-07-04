@@ -25,4 +25,9 @@ class RolePermissionResolverTest {
         assertTrue(resolver.parsePermissions(null).isEmpty());
         assertTrue(resolver.parsePermissions("").isEmpty());
     }
+
+    @Test
+    void parsePermissions_malformedJsonReturnsEmpty() {
+        assertTrue(resolver.parsePermissions("{not-json").isEmpty());
+    }
 }

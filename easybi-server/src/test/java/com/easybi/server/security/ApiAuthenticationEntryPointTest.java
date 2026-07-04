@@ -18,7 +18,7 @@ class ApiAuthenticationEntryPointTest {
     void writesRFail401Json() throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
         entryPoint.commence(
-                new MockHttpServletRequest("GET", "/api/v1/categories"),
+                new MockHttpServletRequest("GET", "/api/v1/users"),
                 response,
                 new InsufficientAuthenticationException("Unauthorized"));
 

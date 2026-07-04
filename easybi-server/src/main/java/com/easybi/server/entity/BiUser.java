@@ -11,7 +11,6 @@ public class BiUser {
 
     @TableId
     private String id;
-    private String tenantId;
     private String username;
     /** BCrypt 哈希，禁止日志输出。 */
     private String passwordHash;
@@ -29,13 +28,6 @@ public class BiUser {
         this.id = id;
     }
 
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
-    }
 
     public String getUsername() {
         return username;

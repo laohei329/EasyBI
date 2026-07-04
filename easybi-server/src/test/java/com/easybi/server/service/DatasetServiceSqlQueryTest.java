@@ -9,6 +9,7 @@ import com.easybi.metadata.adapter.model.ConnectionConfig;
 import com.easybi.metadata.adapter.model.QueryOptions;
 import com.easybi.metadata.adapter.model.QueryResult;
 import com.easybi.query.BaseSqlResolver;
+import com.easybi.query.PermissionGuard;
 import com.easybi.query.SemanticResolver;
 import com.easybi.server.config.QueryProperties;
 import com.easybi.server.entity.BiDataSource;
@@ -36,6 +37,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -71,8 +74,6 @@ class DatasetServiceSqlQueryTest {
     ChartConfigValidationService chartConfigValidationService;
     @Mock
     UserContextService userContextService;
-    @Mock
-    CategoryService categoryService;
     @Mock
     QueryCacheInvalidator queryCacheInvalidator;
     @Mock
@@ -108,14 +109,14 @@ class DatasetServiceSqlQueryTest {
                 chartConfigValidationService,
                 queryProperties,
                 userContextService,
-                categoryService,
                 queryCacheInvalidator,
-                operationAuditService);
+                operationAuditService,
+                new PermissionGuard());
     }
 
     @Test
     void preview_sqlQuery_executesResolvedSelect() {
-        stubTenantAndDataset(
+        stubDataset(
                 "ds-sql",
                 "sql_query",
                 "{\"sql\":\"SELECT LAST_UPDATE_TIME FROM orders\"}",
@@ -134,12 +135,12 @@ class DatasetServiceSqlQueryTest {
         ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
         verify(adHocQueryExecutor).execute(eq("src-1"), eq(conn), sqlCaptor.capture(), eq(QueryOptions.preview()));
         assertTrue(sqlCaptor.getValue().toUpperCase().contains("LAST_UPDATE_TIME"));
-        verify(queryCacheInvalidator).evictDataset("default", "ds-sql");
+        verify(queryCacheInvalidator).evictDataset("ds-sql");
     }
 
     @Test
     void preview_union_executesCombinedSelect() {
-        stubTenantAndDataset(
+        stubDataset(
                 "ds-union",
                 "union",
                 """
@@ -167,17 +168,15 @@ class DatasetServiceSqlQueryTest {
 
     @Test
     void update_sqlQuery_clearsExistingPublishSafe() {
-        when(userContextService.currentTenantId()).thenReturn("default");
         stubActiveSource("src-1");
 
         BiDataset existing = new BiDataset();
         existing.setId("ds-sql");
-        existing.setTenantId("default");
         existing.setSourceId("src-1");
         existing.setDatasetType("table");
         existing.setPublishSafe(1);
         existing.setQueryConfig("{\"schema\":\"easybi\",\"table\":\"orders\"}");
-        when(datasetMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(existing);
+        when(datasetMapper.selectById("ds-sql")).thenReturn(existing);
 
         ObjectNode queryConfig = objectMapper.createObjectNode();
         queryConfig.put("sql", "SELECT id FROM orders");
@@ -186,7 +185,6 @@ class DatasetServiceSqlQueryTest {
                 "src-1",
                 "sql_query",
                 queryConfig,
-                null,
                 null,
                 null,
                 null,
@@ -205,7 +203,6 @@ class DatasetServiceSqlQueryTest {
                 anyString(),
                 eq(true),
                 eq(null),
-                eq("default"),
                 any(),
                 any(),
                 any());
@@ -222,7 +219,6 @@ class DatasetServiceSqlQueryTest {
                 queryConfig,
                 null,
                 null,
-                null,
                 true,
                 null,
                 null);
@@ -234,7 +230,6 @@ class DatasetServiceSqlQueryTest {
 
     @Test
     void create_rejectsInvalidSqlQueryAtSaveTime() {
-        when(userContextService.currentTenantId()).thenReturn("default");
         stubActiveSource("src-1");
         ObjectNode queryConfig = objectMapper.createObjectNode();
         queryConfig.put("sql", "SELECT * INTO stolen FROM orders");
@@ -247,37 +242,53 @@ class DatasetServiceSqlQueryTest {
                 null,
                 null,
                 null,
-                null,
                 null);
 
         BizException ex = assertThrows(BizException.class, () -> service.create(request));
         assertEquals(400, ex.getCode());
+        verify(resourceAccessService).requireDataSourceEdit("src-1");
+    }
+
+    @Test
+    void listFieldValues_checksDataSourceViewNotEdit() {
+        stubDataset(
+                "ds-1",
+                "table",
+                "{\"schema\":\"public\",\"table\":\"orders\"}",
+                "src-1");
+        when(chartConfigValidationService.loadAllowedFieldNames("ds-1")).thenReturn(Set.of("status"));
+
+        ConnectionConfig conn = mysqlConnection();
+        when(configHelper.toConnectionConfig(eq("mysql"), any(), eq(10), eq(30_000))).thenReturn(conn);
+        when(adHocQueryExecutor.execute(eq("src-1"), eq(conn), any(), eq(QueryOptions.preview())))
+                .thenReturn(new QueryResult(List.of("status"), List.of(Map.of("status", "open")), 2L));
+
+        service.listFieldValues("ds-1", "status", null, null, null, null, null);
+
+        verify(resourceAccessService).requireDatasetView("ds-1");
+        verify(resourceAccessService).requireDataSourceView("src-1");
+        verify(resourceAccessService, never()).requireDataSourceEdit("src-1");
     }
 
     private void stubActiveSource(String sourceId) {
         BiDataSource source = new BiDataSource();
         source.setId(sourceId);
-        source.setTenantId("default");
         source.setSourceType("mysql");
         source.setConfig("{}");
         source.setPoolConfig("{\"maxPoolSize\":10,\"queryTimeoutMs\":30000}");
         when(dataSourceMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(source);
     }
 
-    private void stubTenantAndDataset(String datasetId, String type, String queryConfig, String sourceId) {
-        when(userContextService.currentTenantId()).thenReturn("default");
-
+    private void stubDataset(String datasetId, String type, String queryConfig, String sourceId) {
         BiDataset dataset = new BiDataset();
         dataset.setId(datasetId);
-        dataset.setTenantId("default");
         dataset.setSourceId(sourceId);
         dataset.setDatasetType(type);
         dataset.setQueryConfig(queryConfig);
-        when(datasetMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(dataset);
+        when(datasetMapper.selectById(datasetId)).thenReturn(dataset);
 
         BiDataSource source = new BiDataSource();
         source.setId(sourceId);
-        source.setTenantId("default");
         source.setSourceType("mysql");
         source.setConfig("{}");
         source.setPoolConfig("{\"maxPoolSize\":10,\"queryTimeoutMs\":30000}");

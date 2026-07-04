@@ -1,6 +1,5 @@
 package com.easybi.server.service;
 
-import com.easybi.common.EasyBIConstants;
 import com.easybi.server.entity.BiQueryLog;
 import com.easybi.server.mapper.BiQueryLogMapper;
 import org.slf4j.Logger;
@@ -26,8 +25,7 @@ public class QueryAuditService {
     }
 
     @Async("queryAuditExecutor")
-    public void logQuery(String tenantId,
-                         String userId,
+    public void logQuery(String userId,
                          String chartId,
                          String datasetId,
                          String sqlText,
@@ -35,12 +33,11 @@ public class QueryAuditService {
                          int rowCount,
                          boolean cacheHit,
                          String errorMessage) {
-        logQuery(tenantId, userId, chartId, datasetId, sqlText, queryTimeMs, rowCount, cacheHit, errorMessage, 0, false);
+        logQuery(userId, chartId, datasetId, sqlText, queryTimeMs, rowCount, cacheHit, errorMessage, 0, false);
     }
 
     @Async("queryAuditExecutor")
-    public void logQuery(String tenantId,
-                         String userId,
+    public void logQuery(String userId,
                          String chartId,
                          String datasetId,
                          String sqlText,
@@ -53,9 +50,6 @@ public class QueryAuditService {
         try {
             BiQueryLog entry = new BiQueryLog();
             entry.setId(UUID.randomUUID().toString());
-            entry.setTenantId(tenantId != null && !tenantId.isBlank()
-                    ? tenantId
-                    : EasyBIConstants.DEFAULT_TENANT_ID);
             entry.setUserId(userId);
             entry.setChartId(chartId);
             entry.setDatasetId(datasetId);

@@ -34,8 +34,6 @@ import {
 import { invalidateDatasources, queryKeys } from '../../api/queryKeys';
 import { axiosErrorMessage } from '../../api/request';
 import type { DataSource, DataSourceRequest } from '../../types/datasource';
-import CategorySelect from '../../components/CategorySelect';
-import { useCategoryNameMap } from '../../hooks/useCategoryNameMap';
 import { PERMISSIONS } from '../../constants/permissions';
 import { useCanManage } from '../../stores/useAuthStore';
 import { SQL_DIALECT_OPTIONS, inferSqlDialectFromJdbcUrl } from '../../utils/jdbcDialect';
@@ -53,7 +51,6 @@ export default function DataSourcePage() {
   const [form] = Form.useForm<DataSourceRequest>();
   const sourceType = Form.useWatch('sourceType', form) ?? 'mysql';
   const isJdbc = sourceType === 'jdbc';
-  const categoryNames = useCategoryNameMap('datasource');
 
   const {
     data: list = [],
@@ -137,7 +134,6 @@ export default function DataSourcePage() {
       config: { ...row.config, password: '' },
       maxPoolSize: row.maxPoolSize,
       queryTimeoutMs: row.queryTimeoutMs,
-      categoryId: row.categoryId ?? undefined,
     });
     setModalOpen(true);
   };
@@ -200,12 +196,6 @@ export default function DataSourcePage() {
         dataSource={list}
         columns={[
           { title: '名称', dataIndex: 'name' },
-          {
-            title: '分类',
-            dataIndex: 'categoryId',
-            render: (id: string | null | undefined) =>
-              id ? categoryNames[id] ?? id : '—',
-          },
           { title: '类型', dataIndex: 'sourceType' },
           {
             title: '连接',
@@ -222,43 +212,47 @@ export default function DataSourcePage() {
                 <Button size="small" onClick={() => setBrowseId(row.id)}>
                   浏览
                 </Button>
+                {row.canManage && (
+                  <Button size="small" onClick={() => openEdit(row)}>
+                    编辑
+                  </Button>
+                )}
                 {canManage && (
-                  <>
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        setAclTarget(row);
-                        setAclOpen(true);
-                      }}
-                    >
-                      授权
+                  <Button
+                    size="small"
+                    onClick={() =>
+                      testDataSourceById(row.id).then((r) =>
+                        message[r.success ? 'success' : 'error'](r.message),
+                      )
+                    }
+                  >
+                    测试
+                  </Button>
+                )}
+                {row.canResourceManage && (
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      setAclTarget(row);
+                      setAclOpen(true);
+                    }}
+                  >
+                    授权
+                  </Button>
+                )}
+                {row.canResourceManage && (
+                  <Popconfirm
+                    title="确认删除？"
+                    onConfirm={() =>
+                      deleteDataSource(row.id).then(() =>
+                        invalidateDatasources(queryClient),
+                      )
+                    }
+                  >
+                    <Button size="small" danger>
+                      删除
                     </Button>
-                    <Button
-                      size="small"
-                      onClick={() =>
-                        testDataSourceById(row.id).then((r) =>
-                          message[r.success ? 'success' : 'error'](r.message),
-                        )
-                      }
-                    >
-                      测试
-                    </Button>
-                    <Button size="small" onClick={() => openEdit(row)}>
-                      编辑
-                    </Button>
-                    <Popconfirm
-                      title="确认删除？"
-                      onConfirm={() =>
-                        deleteDataSource(row.id).then(() =>
-                          invalidateDatasources(queryClient),
-                        )
-                      }
-                    >
-                      <Button size="small" danger>
-                        删除
-                      </Button>
-                    </Popconfirm>
-                  </>
+                  </Popconfirm>
                 )}
               </Space>
             ),
@@ -274,7 +268,7 @@ export default function DataSourcePage() {
 
       <Modal
         title={editing ? '编辑数据源' : '新建数据源'}
-        open={modalOpen}
+        open={modalOpen && (editing ? !!editing.canManage : canManage)}
         onCancel={() => setModalOpen(false)}
         onOk={() => form.submit()}
         confirmLoading={saveMutation.isPending}
@@ -287,9 +281,6 @@ export default function DataSourcePage() {
         >
           <Form.Item name="name" label="名称" rules={[{ required: true }]}>
             <Input />
-          </Form.Item>
-          <Form.Item name="categoryId" label="分类">
-            <CategorySelect categoryType="datasource" />
           </Form.Item>
           <Form.Item name="sourceType" label="类型" rules={[{ required: true }]}>
             <Select
@@ -359,21 +350,23 @@ export default function DataSourcePage() {
             <Input placeholder="如 public；MySQL 可填库名" />
           </Form.Item>
           <Space>
-            <Button
-              onClick={() =>
-                testMutation.mutate(form.getFieldsValue() as DataSourceRequest)
-              }
-              loading={testMutation.isPending}
-            >
-              测试连接
-            </Button>
+            {canManage && (
+              <Button
+                onClick={() =>
+                  testMutation.mutate(form.getFieldsValue() as DataSourceRequest)
+                }
+                loading={testMutation.isPending}
+              >
+                测试连接
+              </Button>
+            )}
           </Space>
         </Form>
       </Modal>
 
       {aclTarget && (
         <ResourceAclDrawer
-          open={aclOpen}
+          open={aclOpen && (aclTarget.canResourceManage ?? false)}
           onClose={() => {
             setAclOpen(false);
             setAclTarget(null);
@@ -381,6 +374,7 @@ export default function DataSourcePage() {
           resourceType="datasource"
           resourceId={aclTarget.id}
           resourceLabel={aclTarget.name}
+          resourceCanResourceManage={aclTarget.canResourceManage ?? false}
         />
       )}
     </Card>

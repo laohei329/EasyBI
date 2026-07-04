@@ -1,104 +1,7 @@
-.kpi-chart {
-  height: 100%;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 8px;
-  box-sizing: border-box;
-  min-height: 0;
-}
-
-.kpi-chart__header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex-shrink: 0;
-  user-select: none;
-}
-
-.kpi-chart__label {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: rgba(0, 0, 0, 0.45);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.kpi-chart__meta {
-  flex-shrink: 0;
-  font-size: 10px;
-  line-height: 1.2;
-  color: rgba(0, 0, 0, 0.25);
-}
-
-.kpi-chart__value {
-  font-size: clamp(24px, 3.6vmin, 36px);
-  font-weight: 700;
-  line-height: 1.1;
-  color: rgba(0, 0, 0, 0.88);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  word-break: break-all;
-}
-
-.kpi-chart__compare {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.4;
-}
-
-.kpi-chart__compare--up {
-  color: #389e0d;
-}
-
-.kpi-chart__compare--down {
-  color: #cf1322;
-}
-
-.kpi-chart__compare--neutral {
-  color: rgba(0, 0, 0, 0.45);
-}
-
-.kpi-chart__compare--placeholder {
-  color: rgba(0, 0, 0, 0.35);
-  font-weight: 400;
-}
-
-.kpi-chart__compare-arrow {
-  font-size: 12px;
-  line-height: 1;
-}
-
-.kpi-chart__compare-block {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.kpi-chart__compare-detail {
-  font-size: 12px;
-  line-height: 1.4;
-  color: rgba(0, 0, 0, 0.45);
-}
-
-.kpi-chart__compare-range {
-  font-size: 11px;
-  line-height: 1.4;
-  color: rgba(0, 0, 0, 0.35);
-}
-
-.kpi-chart__current-period {
-  font-size: 12px;
-  line-height: 1.4;
-  color: rgba(0, 0, 0, 0.45);
+/* 指标卡：帆软「主副指标」三段 — 标题顶 / 主值中 / 同环比底 */
+.dashboard-kpi-widget {
+  container-type: size;
+  container-name: kpi-root;
 }
 
 .dashboard-kpi-widget.ant-card > .ant-card-body {
@@ -107,4 +10,243 @@
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
+}
+
+.dashboard-kpi-widget .dashboard-widget-inner {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 0;
+}
+
+.dashboard-kpi-widget .dashboard-widget-chart-area {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-kpi-preview {
+  container-type: size;
+  container-name: kpi-root;
+  box-sizing: border-box;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.dashboard-kpi-preview > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.kpi-chart {
+  container-type: size;
+  container-name: kpi-chart;
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  text-align: left;
+  gap: clamp(2px, 1cqh, 6px);
+  box-sizing: border-box;
+  min-height: 0;
+  overflow: hidden;
+  padding: var(--kpi-padding, 10px);
+}
+
+.kpi-chart__header {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  user-select: none;
+  padding-right: clamp(28px, 8cqmin, 48px);
+  box-sizing: border-box;
+}
+
+.kpi-chart__label {
+  flex: 0 1 auto;
+  max-width: 100%;
+  font-size: clamp(11px, 3.8cqmin, 15px);
+  line-height: 1.35;
+  color: rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kpi-chart__meta {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: clamp(9px, 2.8cqmin, 12px);
+  line-height: 1.2;
+  color: rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.kpi-chart__main {
+  flex: 1 1 auto;
+  container-type: size;
+  container-name: kpi-main;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.kpi-chart__value {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  text-align: inherit;
+  font-size: clamp(16px, min(38cqh, 14cqw), 72px);
+  font-weight: 700;
+  line-height: 1.1;
+  color: rgba(0, 0, 0, 0.88);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 帆软「固定字体大小」：主值不随拉伸变化 */
+.kpi-chart--fixed-value .kpi-chart__value {
+  font-size: var(--kpi-value-font-size, 32px);
+}
+
+.kpi-chart--with-compare:not(.kpi-chart--fixed-value) .kpi-chart__value {
+  font-size: clamp(14px, min(30cqh, 11cqw), 56px);
+}
+
+.kpi-chart--template-main-sub-2.kpi-chart--with-compare .kpi-chart__main {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 0.5em;
+}
+
+.kpi-chart--template-main-sub-2.kpi-chart--with-compare .kpi-chart__compare-block {
+  flex-shrink: 0;
+  margin-top: 0;
+}
+
+.kpi-chart--template-minimal .kpi-chart__header {
+  display: none;
+}
+
+.kpi-chart--template-minimal .kpi-chart__main {
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+
+.kpi-chart__compare-block {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25em;
+  width: 100%;
+  min-width: 0;
+}
+
+.kpi-chart__compare {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.35em;
+  flex-shrink: 0;
+  font-size: var(--kpi-compare-font-size, clamp(11px, 3.5cqmin, 14px));
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.kpi-chart__compare--up {
+  color: var(--kpi-compare-color-up, #cf1322);
+}
+
+.kpi-chart__compare--down {
+  color: var(--kpi-compare-color-down, #389e0d);
+}
+
+.kpi-chart__compare--flat {
+  color: var(--kpi-compare-color-flat, rgba(0, 0, 0, 0.45));
+}
+
+.kpi-chart__compare--placeholder {
+  color: rgba(0, 0, 0, 0.35);
+  font-weight: 400;
+}
+
+.kpi-chart__compare-arrow {
+  font-size: 0.9em;
+  line-height: 1;
+}
+
+.kpi-chart__compare-label {
+  flex-shrink: 0;
+}
+
+.kpi-chart__compare-rate {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 对齐（帆软富文本可配，默认左对齐） */
+.kpi-chart--align-center {
+  text-align: center;
+}
+
+.kpi-chart--align-center .kpi-chart__header,
+.kpi-chart--align-center .kpi-chart__main,
+.kpi-chart--align-center .kpi-chart__compare-block {
+  align-items: center;
+  justify-content: center;
+}
+
+.kpi-chart--align-center .kpi-chart__header {
+  justify-content: center;
+}
+
+.kpi-chart--align-center .kpi-chart__compare {
+  justify-content: center;
+}
+
+.kpi-chart--align-right {
+  text-align: right;
+}
+
+.kpi-chart--align-right .kpi-chart__header,
+.kpi-chart--align-right .kpi-chart__main,
+.kpi-chart--align-right .kpi-chart__compare-block {
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+
+.kpi-chart--align-right .kpi-chart__header {
+  justify-content: flex-end;
+}
+
+.kpi-chart--align-right .kpi-chart__compare {
+  justify-content: flex-end;
+}
+
+@container kpi-main (max-height: 56px) {
+  .kpi-chart:not(.kpi-chart--fixed-value) .kpi-chart__value {
+    font-size: clamp(14px, 26cqh, 36px);
+  }
 }

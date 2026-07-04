@@ -4,9 +4,7 @@ import type { Dataset } from '../../types/dataset';
 interface Props {
   list: Dataset[];
   loading: boolean;
-  categoryNames: Record<string, string>;
   sourceNameMap: Record<string, string>;
-  canManage: boolean;
   previewingId: string | null;
   deletingId: string | null;
   previewCols: string[];
@@ -20,9 +18,7 @@ interface Props {
 export default function DatasetListTable({
   list,
   loading,
-  categoryNames,
   sourceNameMap,
-  canManage,
   previewingId,
   deletingId,
   previewCols,
@@ -40,12 +36,6 @@ export default function DatasetListTable({
         dataSource={list}
         columns={[
           { title: '名称', dataIndex: 'name' },
-          {
-            title: '分类',
-            dataIndex: 'categoryId',
-            render: (id: string | null | undefined) =>
-              id ? categoryNames[id] ?? id : '—',
-          },
           { title: '类型', dataIndex: 'datasetType' },
           {
             title: '公开可用',
@@ -61,41 +51,44 @@ export default function DatasetListTable({
             title: '操作',
             render: (_, row) => (
               <Space>
-                <Button
-                  size="small"
-                  loading={previewingId === row.id}
-                  onClick={() => onPreview(row.id)}
-                >
-                  预览
-                </Button>
-                {canManage && (
-                  <>
-                    <Button size="small" onClick={() => onAcl(row)}>
-                      授权
+                {row.canManage && (
+                  <Button
+                    size="small"
+                    loading={previewingId === row.id}
+                    onClick={() => onPreview(row.id)}
+                  >
+                    预览
+                  </Button>
+                )}
+                {row.canManage && (
+                  <Button size="small" onClick={() => onEdit(row)}>
+                    编辑
+                  </Button>
+                )}
+                {row.canResourceManage && (
+                  <Button size="small" onClick={() => onAcl(row)}>
+                    授权
+                  </Button>
+                )}
+                {row.canResourceManage && (
+                  <Popconfirm title="确认删除？" onConfirm={() => onDelete(row.id)}>
+                    <Button size="small" danger loading={deletingId === row.id}>
+                      删除
                     </Button>
-                    <Button size="small" onClick={() => onEdit(row)}>
-                      编辑
-                    </Button>
-                    <Popconfirm title="确认删除？" onConfirm={() => onDelete(row.id)}>
-                      <Button size="small" danger loading={deletingId === row.id}>
-                        删除
-                      </Button>
-                    </Popconfirm>
-                  </>
+                  </Popconfirm>
                 )}
               </Space>
             ),
           },
         ]}
       />
-
       {previewCols.length > 0 && (
         <Card size="small" title="预览结果" style={{ marginTop: 16 }}>
           <Table
             size="small"
-            dataSource={previewRows.map((r, i) => ({ key: i, ...r }))}
+            pagination={{ pageSize: 10 }}
             columns={previewCols.map((c) => ({ title: c, dataIndex: c }))}
-            scroll={{ x: true }}
+            dataSource={previewRows.map((r, i) => ({ ...r, key: i }))}
           />
         </Card>
       )}

@@ -13,14 +13,12 @@ public class BiDataSource {
 
     @TableId
     private String id;
-    private String tenantId;
     private String name;
     private String sourceType;
     /** JSON：host/port/database/username/password(加密)/schema */
     private String config;
     private String poolConfig;
     private String status;
-    private String categoryId;
     private String createdBy;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
@@ -34,13 +32,6 @@ public class BiDataSource {
         this.id = id;
     }
 
-    public String getTenantId() {
-        return tenantId;
-    }
-
-    public void setTenantId(String tenantId) {
-        this.tenantId = tenantId;
-    }
 
     public String getName() {
         return name;
@@ -80,14 +71,6 @@ public class BiDataSource {
 
     public void setStatus(String status) {
         this.status = status;
-    }
-
-    public String getCategoryId() {
-        return categoryId;
-    }
-
-    public void setCategoryId(String categoryId) {
-        this.categoryId = categoryId;
     }
 
     public String getCreatedBy() {

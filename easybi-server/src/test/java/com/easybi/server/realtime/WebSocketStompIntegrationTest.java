@@ -4,15 +4,13 @@ import com.easybi.server.config.WebProperties;
 import com.easybi.server.config.WebSocketProperties;
 import com.easybi.server.config.WebSocketSecurityConfig;
 import com.easybi.server.entity.BiDashboard;
-import com.easybi.server.mapper.BiRoleMapper;
-import com.easybi.server.mapper.BiUserMapper;
 import com.easybi.server.security.ActiveAccessTokenService;
 import com.easybi.server.security.AuthCookieService;
 import com.easybi.server.security.ClientIpResolver;
 import com.easybi.server.security.DashboardAccessPolicy;
 import com.easybi.server.security.JwtTokenProvider;
 import com.easybi.server.security.JwtWebSocketHandshakeInterceptor;
-import com.easybi.server.security.RolePermissionResolver;
+import com.easybi.server.security.LiveSessionAuthorityService;
 import com.easybi.server.service.PublishedDashboardAccess;
 import com.easybi.server.service.RequestRateLimiter;
 import com.easybi.server.service.query.PublishedDashboardQueryService;
@@ -81,13 +79,9 @@ class WebSocketStompIntegrationTest {
     @MockBean
     JwtTokenProvider jwtTokenProvider;
     @MockBean
-    BiUserMapper userMapper;
-    @MockBean
-    BiRoleMapper roleMapper;
+    LiveSessionAuthorityService liveSessionAuthorityService;
     @MockBean
     PublishedDashboardAccess publishedDashboardAccess;
-    @MockBean
-    RolePermissionResolver permissionResolver;
     @MockBean
     AuthCookieService authCookieService;
     @MockBean
@@ -125,7 +119,7 @@ class WebSocketStompIntegrationTest {
         dashboard.setPublishConfig("{\"requireAuth\":false}");
         when(clientIpResolver.resolve(any())).thenReturn("127.0.0.1");
         when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
-        when(publishedDashboardQueryService.requiresPublishedLogin(dashboard)).thenReturn(false);
+        when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN)).thenReturn(dashboard);
 
         CompletableFuture<Throwable> subscribeError = new CompletableFuture<>();
         StompSession session = stompClient.connectAsync(

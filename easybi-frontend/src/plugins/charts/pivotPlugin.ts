@@ -5,7 +5,7 @@ const PivotChartView = lazy(() => import('./PivotChartView'));
 
 export const pivotPlugin: ChartPlugin<'pivot'> = {
   type: 'pivot',
-  label: '交叉表',
+  label: '透视表',
   editor: {
     showDimensions: false,
     showMeasures: true,

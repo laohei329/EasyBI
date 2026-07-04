@@ -4,19 +4,20 @@ import DragCard from '../DragCard';
 import { gridItemShellClass } from '../gridUtils';
 import { resolveFilterDatasetId } from '../../../../utils/filterDataset';
 import { sanitizeWebUrl, IFRAME_SANDBOX } from '../../../../utils/webUrl';
-import type {
-  DividerConfig,
-  FilterConfig,
-  ImageConfig,
-  TabConfig,
-  TextConfig,
-  WebConfig,
-} from '../../../../types/dashboard';
+import {
+  parseDividerConfig,
+  parseFilterConfig,
+  parseImageConfig,
+  parseTabConfig,
+  parseTextConfig,
+  parseWebConfig,
+} from '../../../../utils/widgetConfig';
+import TabPaneGrid from '../../TabPaneGrid';
 import type { GridWidgetRenderContext } from '../gridWidgetContext';
 
 export function renderTextGridWidget(ctx: GridWidgetRenderContext) {
   const w = ctx.widget;
-  const cfg = (w.config ?? {}) as unknown as TextConfig;
+  const cfg = parseTextConfig(w.config);
   return (
     <div key={w.id} className={gridItemShellClass(ctx.selected, ctx.editable)} style={{ height: '100%', width: '100%' }}>
       <DragCard
@@ -26,6 +27,7 @@ export function renderTextGridWidget(ctx: GridWidgetRenderContext) {
         themeConfig={ctx.themeConfig}
         editable={ctx.editable}
         onSelect={ctx.onSelectWidget}
+        suppressClickSelect={ctx.suppressClickSelect}
         onOpenConfig={ctx.onOpenWidgetConfig}
       >
         <Typography.Paragraph
@@ -45,7 +47,7 @@ export function renderTextGridWidget(ctx: GridWidgetRenderContext) {
 
 export function renderImageGridWidget(ctx: GridWidgetRenderContext) {
   const w = ctx.widget;
-  const cfg = (w.config ?? {}) as unknown as ImageConfig;
+  const cfg = parseImageConfig(w.config);
   const safeImageUrl = sanitizeWebUrl(cfg.url);
   return (
     <div key={w.id} className={gridItemShellClass(ctx.selected, ctx.editable)} style={{ height: '100%', width: '100%' }}>
@@ -56,6 +58,7 @@ export function renderImageGridWidget(ctx: GridWidgetRenderContext) {
         themeConfig={ctx.themeConfig}
         editable={ctx.editable}
         onSelect={ctx.onSelectWidget}
+        suppressClickSelect={ctx.suppressClickSelect}
         onOpenConfig={ctx.onOpenWidgetConfig}
       >
         {safeImageUrl ? (
@@ -66,7 +69,6 @@ export function renderImageGridWidget(ctx: GridWidgetRenderContext) {
               width: '100%',
               height: '100%',
               objectFit: cfg.objectFit ?? 'contain',
-              maxHeight: 200,
             }}
           />
         ) : (
@@ -81,7 +83,7 @@ export function renderImageGridWidget(ctx: GridWidgetRenderContext) {
 
 export function renderDividerGridWidget(ctx: GridWidgetRenderContext) {
   const w = ctx.widget;
-  const cfg = (w.config ?? {}) as unknown as DividerConfig;
+  const cfg = parseDividerConfig(w.config);
   const isVertical = cfg.orientation === 'vertical';
   return (
     <div
@@ -110,7 +112,7 @@ export function renderDividerGridWidget(ctx: GridWidgetRenderContext) {
         {ctx.editable && (
           <div
             className="dashboard-drag-handle"
-            style={{ cursor: 'move', height: 20, flexShrink: 0, userSelect: 'none' }}
+            style={{ cursor: 'move', height: 28, flexShrink: 0, userSelect: 'none' }}
             title="拖拽移动"
           />
         )}
@@ -142,7 +144,7 @@ export function renderDividerGridWidget(ctx: GridWidgetRenderContext) {
 
 export function renderWebGridWidget(ctx: GridWidgetRenderContext) {
   const w = ctx.widget;
-  const cfg = (w.config ?? {}) as unknown as WebConfig;
+  const cfg = parseWebConfig(w.config);
   const safeUrl = sanitizeWebUrl(cfg.url);
   return (
     <div key={w.id} className={gridItemShellClass(ctx.selected, ctx.editable)} style={{ height: '100%', width: '100%' }}>
@@ -153,6 +155,7 @@ export function renderWebGridWidget(ctx: GridWidgetRenderContext) {
         themeConfig={ctx.themeConfig}
         editable={ctx.editable}
         onSelect={ctx.onSelectWidget}
+        suppressClickSelect={ctx.suppressClickSelect}
         onOpenConfig={ctx.onOpenWidgetConfig}
         bodyStyle={{ padding: 0, overflow: 'hidden' }}
       >
@@ -176,8 +179,12 @@ export function renderWebGridWidget(ctx: GridWidgetRenderContext) {
 
 export function renderTabGridWidget(ctx: GridWidgetRenderContext) {
   const w = ctx.widget;
-  const cfg = (w.config ?? {}) as unknown as TabConfig;
+  const cfg = parseTabConfig(w.config);
   const activeKey = ctx.tabActiveKeys[w.id] ?? cfg.tabs?.[0]?.key;
+  const activeTab = cfg.tabs?.find((t) => t.key === activeKey);
+  const paneWidgets = activeTab?.widgets ?? [];
+  const useNested = (activeTab?.widgets?.length ?? 0) > 0 || ctx.editable;
+
   return (
     <div key={w.id} className={gridItemShellClass(ctx.selected, ctx.editable)} style={{ height: '100%', width: '100%' }}>
       <DragCard
@@ -187,15 +194,34 @@ export function renderTabGridWidget(ctx: GridWidgetRenderContext) {
         themeConfig={ctx.themeConfig}
         editable={ctx.editable}
         onSelect={ctx.onSelectWidget}
+        suppressClickSelect={ctx.suppressClickSelect}
         onOpenConfig={ctx.onOpenWidgetConfig}
-        bodyStyle={{ padding: '4px 8px' }}
+        bodyStyle={{ padding: '4px 8px', overflow: 'auto' }}
       >
-        <Tabs
-          size="small"
-          activeKey={activeKey}
-          items={cfg.tabs?.map((t) => ({ key: t.key, label: t.label })) ?? []}
-          onChange={(key) => ctx.onTabChange?.(w.id, key)}
-        />
+        <div className="dashboard-tab-interactive">
+          <Tabs
+            size="small"
+            activeKey={activeKey}
+            items={cfg.tabs?.map((t) => ({ key: t.key, label: t.label })) ?? []}
+            onChange={(key) => ctx.onTabChange?.(w.id, key)}
+          />
+        </div>
+        {useNested && activeKey && (
+          <TabPaneGrid
+            tabWidgetId={w.id}
+            tabKey={activeKey}
+            widgets={paneWidgets}
+            ctx={{
+              ...ctx,
+              nestedWidth:
+                ctx.layout.positionMode === 'free' && w.free
+                  ? Math.max(280, w.free.width - 24)
+                  : ctx.nestedWidth,
+            }}
+            onLayoutChange={(widgets) => ctx.onTabPaneLayoutChange?.(w.id, activeKey, widgets)}
+            onLayoutCommit={(widgets) => ctx.onTabPaneLayoutCommit?.(w.id, activeKey, widgets)}
+          />
+        )}
       </DragCard>
     </div>
   );
@@ -203,7 +229,7 @@ export function renderTabGridWidget(ctx: GridWidgetRenderContext) {
 
 export function renderFilterGridWidget(ctx: GridWidgetRenderContext) {
   const w = ctx.widget;
-  const cfg = (w.config ?? {}) as FilterConfig;
+  const cfg = parseFilterConfig(w.config);
   const gf = ctx.globalFilters.find((f) => f.widgetId === w.id);
   return (
     <div key={w.id} className={gridItemShellClass(ctx.selected, ctx.editable)} style={{ height: '100%', width: '100%' }}>
@@ -215,9 +241,18 @@ export function renderFilterGridWidget(ctx: GridWidgetRenderContext) {
         editable={ctx.editable}
         bareInner
         onSelect={ctx.onSelectWidget}
+        suppressClickSelect={ctx.suppressClickSelect}
         onOpenConfig={ctx.onOpenWidgetConfig}
-        bodyStyle={{ overflow: 'hidden' }}
+        bodyStyle={{ overflow: 'hidden', padding: 0 }}
       >
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+          {ctx.editable && (
+            <div
+              className="dashboard-drag-handle dashboard-filter-drag-handle"
+              title="拖拽移动"
+            />
+          )}
+          <div className="dashboard-widget-inner" style={{ flex: 1, minHeight: 0 }}>
         <FilterWidgetBody
           cfg={cfg}
           datasetId={resolveFilterDatasetId(cfg, ctx.charts)}
@@ -228,6 +263,8 @@ export function renderFilterGridWidget(ctx: GridWidgetRenderContext) {
           editable={ctx.editable}
           onFilterChange={ctx.onFilterChange}
         />
+          </div>
+        </div>
       </DragCard>
     </div>
   );

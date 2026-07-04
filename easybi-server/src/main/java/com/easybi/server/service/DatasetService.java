@@ -8,6 +8,7 @@ import com.easybi.metadata.adapter.model.ConnectionConfig;
 import com.easybi.metadata.adapter.model.QueryOptions;
 import com.easybi.metadata.adapter.model.QueryResult;
 import com.easybi.query.BaseSqlResolver;
+import com.easybi.query.PermissionGuard;
 import com.easybi.query.ChartConfigSanitizer;
 import com.easybi.query.JoinRelation;
 import com.easybi.query.SQLInjectionGuard;
@@ -24,7 +25,6 @@ import com.easybi.server.mapper.BiChartMapper;
 import com.easybi.server.mapper.BiDatasetFieldMapper;
 import com.easybi.server.mapper.BiDatasetMapper;
 import com.easybi.server.mapper.BiDatasetRelationMapper;
-import com.easybi.server.constants.CategoryTypes;
 import com.easybi.server.audit.Audited;
 import com.easybi.server.audit.AuditRequestContext;
 import com.easybi.server.security.EasyBiUserDetails;
@@ -68,9 +68,9 @@ public class DatasetService {
     private final ChartConfigValidationService chartConfigValidationService;
     private final QueryProperties queryProperties;
     private final UserContextService userContextService;
-    private final CategoryService categoryService;
     private final QueryCacheInvalidator queryCacheInvalidator;
     private final OperationAuditService operationAuditService;
+    private final PermissionGuard permissionGuard;
 
     private static final int FIELD_VALUES_DEFAULT_LIMIT = 500;
     private static final int FIELD_VALUES_MAX_LIMIT = 2000;
@@ -89,9 +89,9 @@ public class DatasetService {
                           ChartConfigValidationService chartConfigValidationService,
                           QueryProperties queryProperties,
                           UserContextService userContextService,
-                          CategoryService categoryService,
                           QueryCacheInvalidator queryCacheInvalidator,
-                          OperationAuditService operationAuditService) {
+                          OperationAuditService operationAuditService,
+                          PermissionGuard permissionGuard) {
         this.datasetMapper = datasetMapper;
         this.fieldMapper = fieldMapper;
         this.relationMapper = relationMapper;
@@ -106,14 +106,13 @@ public class DatasetService {
         this.chartConfigValidationService = chartConfigValidationService;
         this.queryProperties = queryProperties;
         this.userContextService = userContextService;
-        this.categoryService = categoryService;
         this.queryCacheInvalidator = queryCacheInvalidator;
         this.operationAuditService = operationAuditService;
+        this.permissionGuard = permissionGuard;
     }
 
     public List<DatasetResponse> list() {
         return datasetMapper.selectList(new LambdaQueryWrapper<BiDataset>()
-                        .eq(BiDataset::getTenantId, userContextService.currentTenantId())
                         .orderByDesc(BiDataset::getCreatedAt))
                 .stream()
                 .filter(d -> resourceAccessService.canDatasetView(d.getId()))
@@ -131,11 +130,10 @@ public class DatasetService {
     public DatasetResponse create(DatasetRequest request) {
         validateDatasetType(request);
         validateCustomSqlDataset(request);
-        requireSource(request.sourceId());
+        requireSourceForWrite(request.sourceId());
         validateQueryConfig(request);
         BiDataset entity = new BiDataset();
         entity.setId(UUID.randomUUID().toString());
-        entity.setTenantId(userContextService.currentTenantId());
         entity.setName(request.name());
         entity.setSourceId(request.sourceId());
         entity.setDatasetType(request.datasetType());
@@ -143,8 +141,6 @@ public class DatasetService {
         entity.setCacheTtl(request.cacheTtl() != null ? request.cacheTtl() : queryProperties.defaultCacheTtlSeconds());
         entity.setRowLimit(queryProperties.chartRowLimit());
         entity.setDescription(request.description());
-        categoryService.requireCategoryForType(request.categoryId(), CategoryTypes.DATASET);
-        entity.setCategoryId(blankToNull(request.categoryId()));
         entity.setPublishSafe(resolvePublishSafe(request));
         entity.setCreatedBy(currentUserId());
         entity.setCreatedAt(LocalDateTime.now());
@@ -163,8 +159,8 @@ public class DatasetService {
         validateDatasetType(request);
         validateCustomSqlDataset(request);
         BiDataset entity = require(id);
-        resourceAccessService.requireDatasetManage(id);
-        requireSource(request.sourceId());
+        resourceAccessService.requireDatasetEdit(id);
+        requireSourceForWrite(request.sourceId());
         validateQueryConfig(request);
         entity.setName(request.name());
         entity.setSourceId(request.sourceId());
@@ -172,8 +168,6 @@ public class DatasetService {
         entity.setQueryConfig(request.queryConfig().toString());
         entity.setCacheTtl(request.cacheTtl() != null ? request.cacheTtl() : entity.getCacheTtl());
         entity.setDescription(request.description());
-        categoryService.requireCategoryForType(request.categoryId(), CategoryTypes.DATASET);
-        entity.setCategoryId(blankToNull(request.categoryId()));
         applyPublishSafe(entity, request);
         String syncedSnapshot = calculatedFieldService.syncSnapshotAfterFieldChange(
                 id, entity.getSchemaSnapshot(), request.fields());
@@ -185,7 +179,7 @@ public class DatasetService {
         saveFields(id, request.fields());
         relationMapper.delete(new LambdaQueryWrapper<BiDatasetRelation>().eq(BiDatasetRelation::getDatasetId, id));
         saveRelations(id, request.relations());
-        queryCacheInvalidator.evictDataset(entity.getTenantId(), id);
+        queryCacheInvalidator.evictDataset(id);
         auditCustomSqlDataset("dataset.customSql.update", id, request);
         return toResponse(require(id));
     }
@@ -195,7 +189,7 @@ public class DatasetService {
     public void delete(String id) {
         BiDataset entity = require(id);
         resourceAccessService.requireDatasetManage(id);
-        queryCacheInvalidator.evictDataset(entity.getTenantId(), id);
+        queryCacheInvalidator.evictDataset(id);
         long chartRefs = chartMapper.selectCount(
                 new LambdaQueryWrapper<BiChart>().eq(BiChart::getDatasetId, id));
         if (chartRefs > 0) {
@@ -233,7 +227,7 @@ public class DatasetService {
             quotedParent = "`" + parent.replace("`", "") + "`";
         }
 
-        BiDataSource source = requireSource(dataset.getSourceId());
+        BiDataSource source = requireSourceForRead(dataset.getSourceId());
         ConnectionConfig conn = connectionConfig(source);
         DataSourceType dialect = conn.effectiveSqlDialect();
         JsonNode queryConfig = parseJson(dataset.getQueryConfig());
@@ -243,17 +237,20 @@ public class DatasetService {
 
         String sql;
         String cascadeWhere = buildCascadeWhere(cascadeField, cascadeValue, cascadeValues, allowed);
+        String rowLevelWhere = buildRowLevelAndClause(allowed);
         if (quotedParent != null) {
             sql = "SELECT DISTINCT " + quotedParent + " AS parent_value, " + quotedField + " AS value"
                     + " FROM (" + baseSql + ") t"
                     + " WHERE " + quotedField + " IS NOT NULL"
                     + cascadeWhere
+                    + rowLevelWhere
                     + " ORDER BY parent_value, value";
         } else {
             sql = "SELECT DISTINCT " + quotedField + " AS value"
                     + " FROM (" + baseSql + ") t"
                     + " WHERE " + quotedField + " IS NOT NULL"
                     + cascadeWhere
+                    + rowLevelWhere
                     + " ORDER BY value";
         }
         sql = SqlDialectSupport.resolveIdentifiers(sql, dialect);
@@ -345,15 +342,16 @@ public class DatasetService {
     }
 
     public PreviewResult preview(String id) {
-        resourceAccessService.requireDatasetView(id);
+        resourceAccessService.requireDatasetEdit(id);
         BiDataset dataset = require(id);
-        BiDataSource source = requireSource(dataset.getSourceId());
+        BiDataSource source = requireSourceForWrite(dataset.getSourceId());
         ConnectionConfig conn = connectionConfig(source);
         DataSourceType dialect = conn.effectiveSqlDialect();
         JsonNode queryConfig = parseJson(dataset.getQueryConfig());
         List<JoinRelation> relations = loadJoinRelations(id);
         String sql = resolveEnrichedBaseSql(id, dataset, queryConfig, relations);
         SQLInjectionGuard.validate(sql);
+        sql = wrapWithRowLevelFilter(sql, chartConfigValidationService.loadAllowedFieldNames(id));
         sql = SqlDialectSupport.enforceMaxRowLimit(sql, dialect, queryProperties.previewRowLimit());
         sql = SqlDialectSupport.resolveIdentifiers(sql, dialect);
         SQLInjectionGuard.validate(sql);
@@ -364,7 +362,7 @@ public class DatasetService {
         ObjectNode snapshot = buildSnapshot(result, calculatedNames);
         dataset.setSchemaSnapshot(snapshot.toString());
         datasetMapper.updateById(dataset);
-        queryCacheInvalidator.evictDataset(dataset.getTenantId(), id);
+        queryCacheInvalidator.evictDataset(id);
         return new PreviewResult(result.columns(), result.rows(), result.elapsedMs());
     }
 
@@ -429,7 +427,6 @@ public class DatasetService {
                     objectMapper.writeValueAsString(detail),
                     true,
                     null,
-                    userContextService.currentTenantId(),
                     currentUserId(),
                     AuditRequestContext.ip(),
                     AuditRequestContext.userAgent());
@@ -551,25 +548,33 @@ public class DatasetService {
     }
 
     private BiDataset require(String id) {
-        BiDataset entity = datasetMapper.selectOne(new LambdaQueryWrapper<BiDataset>()
-                .eq(BiDataset::getId, id)
-                .eq(BiDataset::getTenantId, userContextService.currentTenantId()));
+        BiDataset entity = datasetMapper.selectById(id);
         if (entity == null) {
             throw new BizException(404, "Dataset not found");
         }
         return entity;
     }
 
-    private BiDataSource requireSource(String sourceId) {
+    private BiDataSource requireSourceForWrite(String sourceId) {
+        BiDataSource source = loadActiveSource(sourceId);
+        resourceAccessService.requireDataSourceEdit(sourceId);
+        return source;
+    }
+
+    private BiDataSource requireSourceForRead(String sourceId) {
+        BiDataSource source = loadActiveSource(sourceId);
+        resourceAccessService.requireDataSourceView(sourceId);
+        return source;
+    }
+
+    private BiDataSource loadActiveSource(String sourceId) {
         BiDataSource source = dataSourceMapper.selectOne(
                 new LambdaQueryWrapper<BiDataSource>()
                         .eq(BiDataSource::getId, sourceId)
-                        .eq(BiDataSource::getTenantId, userContextService.currentTenantId())
                         .isNull(BiDataSource::getDeletedAt));
         if (source == null) {
             throw new BizException(404, "Data source not found");
         }
-        resourceAccessService.requireDataSourceView(sourceId);
         return source;
     }
 
@@ -622,12 +627,13 @@ public class DatasetService {
                 entity.getCacheTtl(),
                 entity.getSchemaSnapshot() != null ? parseJson(entity.getSchemaSnapshot()) : null,
                 entity.getDescription(),
-                entity.getCategoryId(),
                 entity.publishSafeEnabled(),
                 fieldDtos,
                 relationDtos,
                 entity.getCreatedAt(),
-                entity.getUpdatedAt());
+                entity.getUpdatedAt(),
+                resourceAccessService.canDatasetEdit(entity.getId()),
+                resourceAccessService.canDatasetManage(entity.getId()));
     }
 
     private JsonNode parseJson(String json) {
@@ -641,15 +647,35 @@ public class DatasetService {
         }
     }
 
+    private String buildRowLevelAndClause(Set<String> allowedFields) {
+        if (userContextService.skipRowLevel()) {
+            return "";
+        }
+        List<String> conditions = permissionGuard.resolveRowLevelConditions(
+                userContextService.currentDataScope(), allowedFields, false);
+        if (conditions.isEmpty()) {
+            return "";
+        }
+        return " AND " + String.join(" AND ", conditions);
+    }
+
+    private String wrapWithRowLevelFilter(String baseSql, Set<String> allowedFields) {
+        if (userContextService.skipRowLevel()) {
+            return baseSql;
+        }
+        List<String> conditions = permissionGuard.resolveRowLevelConditions(
+                userContextService.currentDataScope(), allowedFields, false);
+        if (conditions.isEmpty()) {
+            return baseSql;
+        }
+        return "SELECT * FROM (" + baseSql + ") t WHERE " + String.join(" AND ", conditions);
+    }
+
     private String currentUserId() {
         var auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof EasyBiUserDetails d) {
             return d.getUserId();
         }
         return null;
-    }
-
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
     }
 }

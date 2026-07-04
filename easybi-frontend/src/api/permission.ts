@@ -7,8 +7,13 @@ import type {
   ResourcePermissionRequest,
 } from '../types/permission';
 
-export async function fetchAclSubjects(): Promise<AclSubjectsResponse> {
-  const res = await request.get<ApiResponse<AclSubjectsResponse>>('/permissions/subjects');
+export async function fetchAclSubjects(
+  resourceType: ResourceAclType,
+  resourceId: string,
+): Promise<AclSubjectsResponse> {
+  const res = await request.get<ApiResponse<AclSubjectsResponse>>('/permissions/subjects', {
+    params: { resourceType, resourceId },
+  });
   return unwrap(res);
 }
 
