@@ -116,7 +116,6 @@ class WebSocketStompIntegrationTest {
     void publicDashboardTopicSubscribe_succeedsWithPublishTokenHandshake() throws Exception {
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
-        dashboard.setPublishConfig("{\"requireAuth\":false}");
         when(clientIpResolver.resolve(any())).thenReturn("127.0.0.1");
         when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
         when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN)).thenReturn(dashboard);

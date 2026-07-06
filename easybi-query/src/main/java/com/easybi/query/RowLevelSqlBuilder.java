@@ -4,6 +4,10 @@ import com.easybi.common.exception.BizException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.easybi.query.cache.CacheKeyGenerator;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -72,13 +76,34 @@ public final class RowLevelSqlBuilder {
         if (dataScope == null || dataScope.isNull()) {
             return "__none__";
         }
-        if (mapper != null) {
-            try {
-                return mapper.writeValueAsString(dataScope);
-            } catch (JsonProcessingException e) {
-                return "__invalid__";
-            }
+        if (mapper == null) {
+            return dataScope.toString();
         }
-        return dataScope.toString();
+        try {
+            ObjectMapper canonical = mapper.copy().configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
+            JsonNode normalized = sortJsonNode(dataScope.deepCopy(), canonical);
+            return CacheKeyGenerator.hashPayload(canonical.writeValueAsString(normalized));
+        } catch (JsonProcessingException e) {
+            return "__invalid__";
+        }
+    }
+
+    private static JsonNode sortJsonNode(JsonNode node, ObjectMapper mapper) {
+        if (node == null || node.isNull()) {
+            return node;
+        }
+        if (node.isObject()) {
+            ObjectNode sorted = mapper.createObjectNode();
+            java.util.TreeMap<String, JsonNode> fields = new java.util.TreeMap<>();
+            node.fields().forEachRemaining(e -> fields.put(e.getKey(), sortJsonNode(e.getValue(), mapper)));
+            fields.forEach(sorted::set);
+            return sorted;
+        }
+        if (node.isArray()) {
+            ArrayNode arr = mapper.createArrayNode();
+            node.forEach(child -> arr.add(sortJsonNode(child, mapper)));
+            return arr;
+        }
+        return node;
     }
 }

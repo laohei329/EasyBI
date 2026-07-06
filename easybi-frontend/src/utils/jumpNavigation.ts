@@ -3,6 +3,7 @@ import type { ChartConfig } from '../types/chart';
 import type { DashboardLayout, FilterConfig } from '../types/dashboard';
 import type { JumpConfig } from '../types/interaction';
 import type { GlobalFilterInput } from './dashboardQueryFilters';
+import { iterateFilterWidgets } from './dashboardLayoutUtils';
 import { sanitizeWebUrl } from './webUrl';
 
 export function isJumpEnabled(config: Pick<ChartConfig, 'jump'>): boolean {
@@ -67,11 +68,10 @@ export function globalFiltersFromSearchParams(
   searchParams: URLSearchParams,
 ): GlobalFilterInput[] {
   const out: GlobalFilterInput[] = [];
-  for (const w of layout.widgets) {
-    if (w.type !== 'filter') continue;
+  iterateFilterWidgets(layout, (w) => {
     const cfg = (w.config ?? {}) as FilterConfig;
     const fieldName = cfg.fieldName;
-    if (!fieldName) continue;
+    if (!fieldName) return;
     const paramName = cfg.paramName ?? fieldName;
     const v = searchParams.get(paramName) ?? searchParams.get(fieldName);
     if (v != null && v !== '') {
@@ -86,7 +86,7 @@ export function globalFiltersFromSearchParams(
     } else {
       out.push({ widgetId: w.id, fieldName, value: '', values });
     }
-  }
+  });
   return out;
 }
 

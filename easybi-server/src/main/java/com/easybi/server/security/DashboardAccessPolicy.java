@@ -1,5 +1,6 @@
 package com.easybi.server.security;
 
+import com.easybi.common.exception.BizException;
 import com.easybi.server.entity.BiChart;
 import com.easybi.server.entity.BiDashboard;
 import org.springframework.stereotype.Component;
@@ -21,6 +22,23 @@ public class DashboardAccessPolicy {
 
     public BiDashboard requireView(String dashboardId) {
         BiDashboard dashboard = resourceGuard.requireDashboard(dashboardId);
+        resourceAccessService.requireDashboardRead(dashboard);
+        return dashboard;
+    }
+
+    /**
+     * 公开链接读盘：经有效 publishToken 进入的请求，登录即可查看该盘（仍校验 deny ACL）。
+     * 非公开链路回退 {@link #requireView(String)}。
+     */
+    public BiDashboard requirePublishedView(BiDashboard dashboard) {
+        resourceGuard.requireDashboardExists(dashboard);
+        if (!dashboard.published()) {
+            throw new BizException(403, "Dashboard is not published");
+        }
+        if (PublishedDashboardRequestContext.isActiveFor(dashboard.getId())) {
+            resourceAccessService.requireDashboardViewViaPublishLink(dashboard);
+            return dashboard;
+        }
         resourceAccessService.requireDashboardRead(dashboard);
         return dashboard;
     }

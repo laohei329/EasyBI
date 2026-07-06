@@ -158,12 +158,12 @@ try {
         Record "acl grant viewer" $false "viewer role missing"
     }
 
-    $publish = Invoke-Api -WebSession $admin.Session -Method POST -Path "/api/v1/dashboards/$dashId/publish" -Body @{ requireAuth = $false }
+    $publish = Invoke-Api -WebSession $admin.Session -Method POST -Path "/api/v1/dashboards/$dashId/publish" -Body @{}
     $token = $publish.data.publishToken
     Record "dashboard publish" ($token) $token
 
-    $public = Invoke-Api -WebSession (New-Object Microsoft.PowerShell.Commands.WebRequestSession) -Path "/api/v1/public/dashboards/$token"
-    Record "public dashboard" ($public.data.name -eq $name) $public.data.name
+    $public = Invoke-Api -WebSession $admin.Session -Path "/api/v1/public/dashboards/$token"
+    Record "public dashboard (auth)" ($public.data.name -eq $name) $public.data.name
 
     $cats = Invoke-Api -WebSession $admin.Session -Path "/api/v1/categories"
     Record "categories" ($null -ne $cats.data) "count=$($cats.data.Count)"

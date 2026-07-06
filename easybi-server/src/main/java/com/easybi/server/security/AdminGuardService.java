@@ -47,4 +47,19 @@ public class AdminGuardService {
             ensureNotLastActiveAdmin(userId);
         }
     }
+
+    /** 非 admin 用户不得分配内置管理员角色（跳过全部资源 ACL）。 */
+    public void ensureCallerCanAssignAdminRole(List<BiRole> proposedRoles, String callerUserId) {
+        if (proposedRoles == null || proposedRoles.isEmpty()) {
+            return;
+        }
+        boolean assignsAdmin = proposedRoles.stream()
+                .anyMatch(r -> BuiltinRoles.isAdminRoleId(r.getId()));
+        if (!assignsAdmin) {
+            return;
+        }
+        if (callerUserId == null || callerUserId.isBlank() || !userHasAdminRole(callerUserId)) {
+            throw new BizException(403, "Only administrators can assign the admin role");
+        }
+    }
 }

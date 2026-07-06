@@ -382,7 +382,7 @@ Phase 2.3（导出 + 配置体验）
 | # | 帆软能力 | 待办 | 计划 Phase |
 |---|----------|------|------------|
 | A1 | 筛选器绑定字段、影响范围 | 筛选器配置面板；`targetChartIds` 可视化 | 2.3 |
-| A2 | 联动拓扑配置 | `linkageInput/Output` 持久化 + 环检测 | 2.3 |
+| A2 | 联动拓扑配置 | `linkageOutput` + `linkageScope` 持久化 + 环检测 | 2.3 |
 | A3 | 下钻 / 跳转 | 维度下钻、外链参数 | 3 |
 | A4 | 字段拖拽入槽 | 数据集字段树 → 维度/度量 | 2.3 |
 | A5 | 图表样式 | 颜色、图例、标签、条件格式 | 2.3 |
@@ -473,7 +473,7 @@ Phase 2.3（导出 + 配置体验）
 | ID | 标题 | 模块 | 优先级 |
 |----|------|------|--------|
 | P2-301 | 筛选器配置面板（字段、targetChartIds） | 前端设计器 | P0 |
-| P2-302 | 联动拓扑 UI + `linkageInput/Output` 持久化 | 前端+layout | P0 |
+| P2-302 | 联动拓扑 UI + `linkageOutput`/`linkageScope` 持久化 | 前端+layout | P0 |
 | P2-303 | 数据集字段树 + 维度/度量点选 | 前端设计器 | P0 |
 | P2-304 | 图表样式面板（颜色/图例/标题） | ChartPlugin | P1 |
 | P2-305 | Caffeine L3 元数据缓存 | 后端 cache | P1 |
@@ -559,7 +559,7 @@ Phase 2.3（导出 + 配置体验）
 | 前端 | `webUrl.ts` | `validateExternalUrl` 阻断 localhost/内网；`IFRAME_SANDBOX` 不含 `allow-same-origin` |
 | 前端 | `validateLayoutWidget.ts` + `validateDashboard.ts` | 保存前校验 image/web URL、text 内容、Tab 引用、筛选影响范围、联动环路 |
 | 前端 | `DashboardGrid.tsx` | iframe 使用 `IFRAME_SANDBOX` + `referrerPolicy="no-referrer"` |
-| 后端 | `LayoutConfigValidator.java` | Tab `widgetIds`、filter `targetChartIds`、linkage 环路二遍校验 |
+| 后端 | `LayoutConfigValidator.java` | Tab `widgets` 嵌套、filter `targetChartIds`、linkage 环路二遍校验 |
 
 ### Phase 3.6 — 死代码清理（2026-06-01）
 

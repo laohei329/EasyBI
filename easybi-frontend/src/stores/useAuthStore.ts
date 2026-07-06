@@ -42,8 +42,19 @@ function userFromSession(data: AuthSessionResponse): AuthUser {
   };
 }
 
-function applyLoginData(set: (partial: Partial<AuthState>) => void, data: AuthSessionResponse) {
+function permissionsSignature(perms: Permission[]): string {
+  return [...perms].sort().join('\0');
+}
+
+function applyLoginData(
+  set: (partial: Partial<AuthState>) => void,
+  data: AuthSessionResponse,
+  previousUser: AuthUser | null = null,
+) {
   const user = userFromSession(data);
+  const permsChanged =
+    previousUser != null
+    && permissionsSignature(previousUser.permissions) !== permissionsSignature(user.permissions);
   userStorage.set(user);
   lastSyncSessionAt = Date.now();
   set({
@@ -51,6 +62,14 @@ function applyLoginData(set: (partial: Partial<AuthState>) => void, data: AuthSe
     user,
     mustChangePassword: data.mustChangePassword === true,
   });
+  if (permsChanged) {
+    void import('../api/queryClientHolder').then(({ getBoundQueryClient }) => {
+      void import('../api/queryKeys').then(({ invalidateQueriesForSessionPermissionChange }) => {
+        const client = getBoundQueryClient();
+        if (client) invalidateQueriesForSessionPermissionChange(client);
+      });
+    });
+  }
 }
 
 let hydratePromise: Promise<void> | null = null;
@@ -60,9 +79,20 @@ let lastSyncSessionAt = 0;
 /** 路由切换时 syncSession 的最小间隔（毫秒）。 */
 export const SYNC_SESSION_TTL_MS = 60_000;
 
+function clearSessionQueries() {
+  void Promise.all([
+    import('../api/queryClientHolder'),
+    import('../api/queryKeys'),
+  ]).then(([{ getBoundQueryClient }, { clearSessionQueryCache }]) => {
+    const client = getBoundQueryClient();
+    if (client) clearSessionQueryCache(client);
+  });
+}
+
 function clearLoggedOut(set: (partial: Partial<AuthState>) => void) {
   userStorage.clear();
   lastSyncSessionAt = 0;
+  clearSessionQueries();
   set({ isAuthenticated: false, user: null, mustChangePassword: false });
 }
 
@@ -89,21 +119,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   applyLogin: (data) => applyLoginData(set, data),
 
   login: async (username, password) => {
+    clearSessionQueries();
     const data = await loginApi(username, password);
-    applyLoginData(set, data);
+    applyLoginData(set, data, null);
     return data.warnings ?? [];
   },
 
   changePassword: async (currentPassword, newPassword) => {
     const data = await changePasswordApi(currentPassword, newPassword);
-    applyLoginData(set, data);
+    applyLoginData(set, data, get().user);
   },
 
   logout: () => {
     void logoutApi();
-    userStorage.clear();
-    lastSyncSessionAt = 0;
-    set({ isAuthenticated: false, user: null, mustChangePassword: false });
+    clearLoggedOut(set);
   },
 
   hydrate: async () => {
@@ -111,7 +140,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     hydratePromise = (async () => {
       const session = await safeFetchSession();
       if (session) {
-        applyLoginData(set, session);
+        applyLoginData(set, session, get().user);
         return;
       }
       const refreshed = await get().tryRefresh();
@@ -127,7 +156,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const data = await refreshApi();
       if (!data) return false;
-      applyLoginData(set, data);
+      applyLoginData(set, data, get().user);
       return true;
     } catch {
       return false;
@@ -154,9 +183,10 @@ async function runSyncSession(
 ) {
   if (syncSessionPromise) return syncSessionPromise;
   syncSessionPromise = (async () => {
+    const previousUser = get().user;
     const session = await safeFetchSession();
     if (session) {
-      applyLoginData(set, session);
+      applyLoginData(set, session, previousUser);
       return;
     }
     const refreshed = await get().tryRefresh();

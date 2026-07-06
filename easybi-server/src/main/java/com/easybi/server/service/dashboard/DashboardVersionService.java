@@ -13,8 +13,6 @@ import com.easybi.server.entity.BiChart;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.entity.BiDashboardVersion;
 import com.easybi.server.security.DashboardAccessPolicy;
-import com.easybi.server.service.dashboard.DashboardPublishService;
-import org.springframework.context.annotation.Lazy;
 import com.easybi.server.service.query.QueryCacheInvalidator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -27,7 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class DashboardVersionService {
@@ -37,16 +38,13 @@ public class DashboardVersionService {
     private final DashboardSupport support;
     private final DashboardAccessPolicy dashboardAccessPolicy;
     private final QueryCacheInvalidator queryCacheInvalidator;
-    private final DashboardPublishService publishService;
 
     public DashboardVersionService(DashboardSupport support,
                                    DashboardAccessPolicy dashboardAccessPolicy,
-                                   QueryCacheInvalidator queryCacheInvalidator,
-                                   @Lazy DashboardPublishService publishService) {
+                                   QueryCacheInvalidator queryCacheInvalidator) {
         this.support = support;
         this.dashboardAccessPolicy = dashboardAccessPolicy;
         this.queryCacheInvalidator = queryCacheInvalidator;
-        this.publishService = publishService;
     }
 
     public List<DashboardVersionSummary> listVersions(String id) {
@@ -102,18 +100,33 @@ public class DashboardVersionService {
                 }
             }
             support.validateLayoutChartRefs(normLayout, rolledCharts);
-            publishService.requireAnonymousPublishSafeForCharts(dashboard, rolledCharts);
             dashboard.setLayoutConfig(normLayout.toString());
             if (snapshot.has("themeConfig") && !snapshot.get("themeConfig").isNull()) {
                 JsonNode theme = snapshot.get("themeConfig");
                 ThemeConfigValidator.validate(theme);
                 dashboard.setThemeConfig(theme.toString());
             }
-            dashboard.setVersion(dashboard.getVersion() + 1);
+            int expectedVersion = dashboard.getVersion();
+            dashboard.setVersion(expectedVersion + 1);
             dashboard.setUpdatedAt(LocalDateTime.now());
-            support.dashboardMapper().updateById(dashboard);
+            int rows = support.dashboardMapper().update(dashboard, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<BiDashboard>()
+                    .eq(BiDashboard::getId, id)
+                    .eq(BiDashboard::getVersion, expectedVersion));
+            if (rows == 0) {
+                throw new BizException(409, "Dashboard version conflict");
+            }
 
-            support.chartMapper().delete(new LambdaQueryWrapper<BiChart>().eq(BiChart::getDashboardId, id));
+            Set<String> incomingIds = rolledCharts.stream()
+                    .map(ChartDto::id)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            List<BiChart> existingCharts = support.chartMapper().selectList(
+                    new LambdaQueryWrapper<BiChart>().eq(BiChart::getDashboardId, id));
+            for (BiChart old : existingCharts) {
+                if (!incomingIds.contains(old.getId())) {
+                    support.chartMapper().deleteById(old.getId());
+                }
+            }
             if (charts.isArray()) {
                 for (JsonNode c : charts) {
                     String chartId = c.path("id").asText("");
@@ -140,17 +153,27 @@ public class DashboardVersionService {
                             snapshotChart.title(), norm.config());
                     support.validateChartType(normalized);
 
-                    BiChart chart = new BiChart();
-                    chart.setId(chartId);
-                    chart.setDashboardId(id);
+                    BiChart chart = support.chartMapper().selectById(chartId);
+                    boolean isNew = chart == null;
+                    if (isNew) {
+                        chart = new BiChart();
+                        chart.setId(chartId);
+                        chart.setDashboardId(id);
+                        chart.setCreatedAt(LocalDateTime.now());
+                    } else if (!id.equals(chart.getDashboardId())) {
+                        throw new BizException(400, "Chart does not belong to this dashboard");
+                    }
                     chart.setWidgetId(normalized.widgetId());
                     chart.setDatasetId(normalized.datasetId());
                     chart.setChartType(normalized.chartType());
                     chart.setTitle(normalized.title());
                     chart.setConfig(normalized.config().toString());
-                    chart.setCreatedAt(LocalDateTime.now());
                     chart.setUpdatedAt(LocalDateTime.now());
-                    support.chartMapper().insert(chart);
+                    if (isNew) {
+                        support.chartMapper().insert(chart);
+                    } else {
+                        support.chartMapper().updateById(chart);
+                    }
                 }
             }
             VersionResponse response = new VersionResponse(id, dashboard.getVersion());

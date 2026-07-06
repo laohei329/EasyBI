@@ -14,8 +14,6 @@ public record DatasetRequest(
         @NotNull JsonNode queryConfig,
         String description,
         Integer cacheTtl,
-        /** 允许在 requireAuth=false 的公开仪表盘中使用 */
-        Boolean publishSafe,
         @Valid List<DatasetFieldDto> fields,
         @Valid List<DatasetRelationDto> relations
 ) {

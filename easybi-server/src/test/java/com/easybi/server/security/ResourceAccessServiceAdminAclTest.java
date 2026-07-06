@@ -2,7 +2,9 @@ package com.easybi.server.security;
 
 import com.easybi.common.constants.BuiltinRoles;
 import com.easybi.server.entity.BiDashboard;
+import com.easybi.server.mapper.BiChartMapper;
 import com.easybi.server.mapper.BiResourcePermissionMapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +27,10 @@ class ResourceAccessServiceAdminAclTest {
 
     @Mock
     BiResourcePermissionMapper permissionMapper;
+    @Mock
+    BiChartMapper chartMapper;
+    @Mock
+    ObjectMapper objectMapper;
     @Mock
     PermissionChecker permissionChecker;
     @Mock

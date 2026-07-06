@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import {
+  fetchDashboard,
   patchDashboardLayout,
   patchDashboardLayoutKeepalive,
   warmDashboardCsrfToken,
@@ -27,7 +28,7 @@ export function useLayoutAutoPatch(dashboardId: string | undefined, enabled = fa
       return;
     }
     const state = useDashboardStore.getState();
-    if (!state.layoutDirty) return;
+    if (!state.layoutDirty || state.layoutPatchBlocked) return;
 
     inflightRef.current = true;
     try {
@@ -38,14 +39,36 @@ export function useLayoutAutoPatch(dashboardId: string | undefined, enabled = fa
       const store = useDashboardStore.getState();
       store.setVersion(res.version);
       store.markLayoutClean();
-      useDashboardStore.setState({ remoteLayoutConflict: null });
+      useDashboardStore.setState({ remoteLayoutConflict: null, layoutPatchBlocked: false });
     } catch (e) {
       if (isAxiosConflictError(e)) {
-        useDashboardStore.setState({
-          remoteLayoutConflict: {
-            message: '布局保存冲突：他人可能已修改仪表盘，请刷新或手动保存',
-          },
-        });
+        try {
+          const detail = await fetchDashboard(id);
+          const store = useDashboardStore.getState();
+          store.setVersion(detail.version);
+          if (store.dirty) {
+            useDashboardStore.setState({
+              layoutPatchBlocked: true,
+              remoteLayoutConflict: {
+                message:
+                  '布局保存冲突：服务端布局已更新。图表配置仍有未保存修改，请先保存图表或拉取远端布局后再继续编辑。',
+                canPullRemote: true,
+              },
+            });
+          } else {
+            store.syncRemoteLayoutAfterConflict(detail);
+            useDashboardStore.setState({ remoteLayoutConflict: null, layoutPatchBlocked: false });
+          }
+        } catch (syncErr) {
+          console.warn('failed to sync layout after conflict', syncErr);
+          useDashboardStore.setState({
+            layoutPatchBlocked: true,
+            remoteLayoutConflict: {
+              message:
+                '布局保存冲突：无法同步服务端布局，请手动刷新页面后重试',
+            },
+          });
+        }
       } else {
         console.warn('layout auto-patch failed', axiosErrorMessage(e));
       }
@@ -53,7 +76,8 @@ export function useLayoutAutoPatch(dashboardId: string | undefined, enabled = fa
       inflightRef.current = false;
       if (pendingRetryRef.current) {
         pendingRetryRef.current = false;
-        if (useDashboardStore.getState().layoutDirty) {
+        const next = useDashboardStore.getState();
+        if (next.layoutDirty && !next.layoutPatchBlocked) {
           void flushLayoutPatch(id);
         }
       }
@@ -62,6 +86,7 @@ export function useLayoutAutoPatch(dashboardId: string | undefined, enabled = fa
 
   const scheduleLayoutPatch = useCallback(() => {
     if (!enabled || !dashboardId) return;
+    if (useDashboardStore.getState().layoutPatchBlocked) return;
     window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       void flushLayoutPatch(dashboardId);
@@ -71,7 +96,7 @@ export function useLayoutAutoPatch(dashboardId: string | undefined, enabled = fa
   const flushPendingLayoutPatch = useCallback(() => {
     window.clearTimeout(timerRef.current);
     const id = dashboardIdRef.current;
-    if (!id) return;
+    if (!id || useDashboardStore.getState().layoutPatchBlocked) return;
     void flushLayoutPatch(id);
   }, [flushLayoutPatch]);
 
@@ -79,7 +104,7 @@ export function useLayoutAutoPatch(dashboardId: string | undefined, enabled = fa
     const id = dashboardIdRef.current;
     if (!id) return;
     const state = useDashboardStore.getState();
-    if (!state.layoutDirty || inflightRef.current) return;
+    if (!state.layoutDirty || inflightRef.current || state.layoutPatchBlocked) return;
     patchDashboardLayoutKeepalive(id, {
       version: state.version,
       layoutConfig: syncLayoutWidgets(state.layoutConfig, state.charts),
@@ -94,7 +119,8 @@ export function useLayoutAutoPatch(dashboardId: string | undefined, enabled = fa
   useEffect(() => {
     if (!enabled) return;
     const onBeforeUnload = () => {
-      if (!useDashboardStore.getState().layoutDirty) return;
+      const state = useDashboardStore.getState();
+      if (!state.layoutDirty || state.layoutPatchBlocked) return;
       window.clearTimeout(timerRef.current);
       sendKeepaliveLayoutPatch();
     };
@@ -108,7 +134,7 @@ export function useLayoutAutoPatch(dashboardId: string | undefined, enabled = fa
 
   const onLayoutCommitted = useCallback(
     (_widgets: DashboardWidget[]) => {
-      if (!enabled) return;
+      if (!enabled || useDashboardStore.getState().layoutPatchBlocked) return;
       scheduleLayoutPatch();
     },
     [enabled, scheduleLayoutPatch],

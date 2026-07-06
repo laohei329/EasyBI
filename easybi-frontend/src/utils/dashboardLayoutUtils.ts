@@ -1,6 +1,10 @@
 import type { Layout } from 'react-grid-layout/legacy';
-import type { ChartItem, DashboardLayout, DashboardWidget, TabConfig } from '../types/dashboard';
+import type { ChartItem, DashboardLayout, DashboardWidget, FilterConfig, TabConfig } from '../types/dashboard';
 import { applySelectionLayoutDelta } from './widgetSelectionDelta';
+import { parseFilterConfig, parseTabConfig } from './widgetConfig';
+import { patchTabPaneInLayout, stripTabPaneLegacyFields } from './tabLayoutUtils';
+
+export { patchTabPaneInLayout, stripTabPaneLegacyFields } from './tabLayoutUtils';
 
 export const COMPONENT_DRAG_MIME = 'application/x-easybi-component';
 
@@ -159,27 +163,100 @@ export function iterateFilterWidgets(
   }
 }
 
-/** 合并根画布与 Tab 页签内嵌组件（查询/校验用） */
-export function flattenLayoutWidgets(layout: DashboardLayout): DashboardWidget[] {
-  const nested: DashboardWidget[] = [];
-  for (const w of layout.widgets ?? []) {
-    if (w.type !== 'tab') continue;
-    const cfg = (w.config ?? {}) as TabConfig;
-    for (const tab of cfg.tabs ?? []) {
-      for (const child of tab.widgets ?? []) {
-        nested.push(child);
-      }
+/** 收集 widget 子树内全部组件（含 Tab 页签嵌套，含自身） */
+export function collectWidgetDescendants(widget: DashboardWidget): DashboardWidget[] {
+  const out: DashboardWidget[] = [widget];
+  if (widget.type !== 'tab') return out;
+  const cfg = parseTabConfig(widget.config);
+  for (const tab of cfg.tabs ?? []) {
+    for (const child of tab.widgets ?? []) {
+      out.push(...collectWidgetDescendants(child));
     }
   }
-  const root = layout.widgets ?? [];
-  const mobile = layout.mobile?.widgets ?? [];
-  const merged = [...root, ...nested, ...mobile];
+  return out;
+}
+
+/** 剔除 layout 中无 chart widget 引用的 orphan charts */
+export function pruneOrphanCharts(
+  layout: DashboardLayout,
+  charts: ChartItem[],
+): ChartItem[] {
+  const widgets = flattenLayoutWidgets(layout);
+  const referencedChartIds = new Set(
+    widgets
+      .filter((w) => w.type === 'chart' && w.refId)
+      .map((w) => w.refId as string),
+  );
+  return charts.filter((c) => referencedChartIds.has(c.id));
+}
+
+/** 从指定根 widget 列表深度展开 Tab 内嵌组件（去重，与后端 collectWidgetsDeep 对齐） */
+export function flattenWidgetsFromRoots(rootWidgets: DashboardWidget[]): DashboardWidget[] {
+  const collected: DashboardWidget[] = [];
+  collectWidgetsDeep(rootWidgets, collected);
   const seen = new Set<string>();
-  return merged.filter((w) => {
+  return collected.filter((w) => {
     if (seen.has(w.id)) return false;
     seen.add(w.id);
     return true;
   });
+}
+
+function collectWidgetsDeep(widgets: DashboardWidget[], out: DashboardWidget[]): void {
+  for (const w of widgets) {
+    out.push(w);
+    if (w.type !== 'tab') continue;
+    const cfg = parseTabConfig(w.config);
+    for (const tab of cfg.tabs ?? []) {
+      collectWidgetsDeep(tab.widgets ?? [], out);
+    }
+  }
+}
+
+/** 合并根画布与 Tab 页签内嵌组件（查询/校验用） */
+export function flattenLayoutWidgets(layout: DashboardLayout): DashboardWidget[] {
+  const root = layout.widgets ?? [];
+  const mobile = layout.mobile?.widgets ?? [];
+  return flattenWidgetsFromRoots([...root, ...mobile]);
+}
+
+/** 布局交互指纹：结构/位置/筛选字段变更才变化，忽略标题样式等 cosmetic 字段。 */
+export function buildLayoutInteractionFingerprint(
+  layout: DashboardLayout | null | undefined,
+): string | null {
+  if (!layout) return null;
+  const entries = flattenLayoutWidgets(layout).map((w) => {
+    const entry: Record<string, unknown> = {
+      id: w.id,
+      type: w.type,
+      x: w.x,
+      y: w.y,
+      w: w.w,
+      h: w.h,
+      refId: w.refId,
+    };
+    if (w.type === 'filter') {
+      const cfg = parseFilterConfig(w.config);
+      entry.fieldName = cfg.fieldName;
+      entry.datasetId = cfg.datasetId;
+      entry.targetChartIds = cfg.targetChartIds;
+    }
+    if (w.type === 'tab') {
+      const cfg = parseTabConfig(w.config);
+      entry.tabKeys = (cfg.tabs ?? []).map((t) => t.key);
+    }
+    return entry;
+  });
+  entries.sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  return JSON.stringify(entries);
+}
+
+/** 按 desktop/mobile 画布展开 widget（设计器联动目标列表用） */
+export function flattenLayoutWidgetsForMode(
+  layout: DashboardLayout,
+  layoutMode: 'desktop' | 'mobile' = 'desktop',
+): DashboardWidget[] {
+  return flattenWidgetsFromRoots(activeLayoutWidgets(layout, layoutMode));
 }
 
 /** 在根画布 / Tab 页签 / mobile 中按 id 查找 widget */
@@ -201,15 +278,16 @@ export function patchWidgetInLayout(
     w.id === widgetId ? { ...w, ...patch } : w;
 
   const mapTab = (w: DashboardWidget): DashboardWidget => {
-    if (w.type !== 'tab') return apply(w);
-    const cfg = (w.config ?? {}) as TabConfig;
+    const mapped = apply(w);
+    if (mapped.type !== 'tab') return mapped;
+    const cfg = parseTabConfig(mapped.config);
     return {
-      ...w,
+      ...mapped,
       config: {
         ...cfg,
         tabs: (cfg.tabs ?? []).map((tab) => ({
           ...tab,
-          widgets: (tab.widgets ?? []).map(apply),
+          widgets: (tab.widgets ?? []).map((child) => mapTab(child)),
         })),
       },
     };
@@ -223,11 +301,123 @@ export function patchWidgetInLayout(
   if (layout.mobile?.widgets?.length) {
     next.mobile = {
       ...layout.mobile,
-      widgets: layout.mobile.widgets.map(apply),
+      widgets: layout.mobile.widgets.map(mapTab),
     };
   }
 
   return next;
+}
+
+function removeFromWidgetList(widgets: DashboardWidget[], widgetId: string): DashboardWidget[] {
+  const mapOne = (w: DashboardWidget): DashboardWidget | null => {
+    if (w.id === widgetId) return null;
+    if (w.type !== 'tab') return w;
+    const cfg = parseTabConfig(w.config);
+    return {
+      ...w,
+      config: {
+        ...cfg,
+        tabs: (cfg.tabs ?? []).map((tab) => ({
+          ...stripTabPaneLegacyFields(tab),
+          widgets: (tab.widgets ?? [])
+            .map(mapOne)
+            .filter((child): child is DashboardWidget => child != null),
+        })),
+      },
+    };
+  };
+  return widgets
+    .map(mapOne)
+    .filter((w): w is DashboardWidget => w != null);
+}
+
+/** 从根画布 / Tab 嵌套 / mobile 中移除 widget */
+export function removeWidgetFromLayout(
+  layout: DashboardLayout,
+  widgetId: string,
+): DashboardLayout {
+  return {
+    ...layout,
+    widgets: removeFromWidgetList(layout.widgets ?? [], widgetId),
+    mobile: layout.mobile
+      ? {
+          ...layout.mobile,
+          widgets: removeFromWidgetList(layout.mobile.widgets ?? [], widgetId),
+        }
+      : layout.mobile,
+  };
+}
+
+function mapLayoutWidgets(
+  layout: DashboardLayout,
+  mapWidget: (w: DashboardWidget) => DashboardWidget,
+): DashboardLayout {
+  const mapList = (widgets: DashboardWidget[]): DashboardWidget[] => widgets.map(mapOne);
+  const mapOne = (w: DashboardWidget): DashboardWidget => {
+    let next = w;
+    if (w.type === 'tab') {
+      const cfg = parseTabConfig(w.config);
+      next = {
+        ...w,
+        config: {
+          ...cfg,
+          tabs: (cfg.tabs ?? []).map((tab) => ({
+            ...tab,
+            widgets: (tab.widgets ?? []).map(mapOne),
+          })),
+        },
+      };
+    }
+    return mapWidget(next);
+  };
+  return {
+    ...layout,
+    widgets: mapList(layout.widgets ?? []),
+    mobile: layout.mobile
+      ? { ...layout.mobile, widgets: mapList(layout.mobile.widgets ?? []) }
+      : layout.mobile,
+  };
+}
+
+/** 删除 widget 后清理 linkage / 筛选器影响范围 / 级联引用 */
+export function purgeLayoutReferences(
+  layout: DashboardLayout,
+  removedWidgetId: string,
+  removedChartId?: string | null,
+): DashboardLayout {
+  return mapLayoutWidgets(layout, (w) => {
+    let next = w;
+    if (next.type === 'chart' && next.linkageOutput?.length) {
+      const rules = next.linkageOutput.filter((r) => r.targetWidgetId !== removedWidgetId);
+      if (rules.length !== next.linkageOutput.length) {
+        next = { ...next, linkageOutput: rules.length ? rules : undefined };
+      }
+    }
+    if (next.type === 'filter' && next.config) {
+      const cfg = parseFilterConfig(next.config);
+      const patch: Partial<FilterConfig> = {};
+      if (cfg.targetChartIds?.length && removedChartId) {
+        const targets = cfg.targetChartIds.filter((id) => id !== removedChartId);
+        if (targets.length !== cfg.targetChartIds.length) {
+          patch.targetChartIds = targets.length ? targets : undefined;
+        }
+      }
+      if (cfg.cascadeFrom?.widgetId === removedWidgetId) {
+        patch.cascadeFrom = undefined;
+      }
+      if (Object.keys(patch).length > 0) {
+        next = { ...next, config: { ...cfg, ...patch } };
+      }
+    }
+    if (next.type === 'tab') {
+      const cfg = parseTabConfig(next.config);
+      const tabs = (cfg.tabs ?? []).map((tab) => stripTabPaneLegacyFields(tab));
+      if (JSON.stringify(tabs) !== JSON.stringify(cfg.tabs)) {
+        next = { ...next, config: { ...cfg, tabs } };
+      }
+    }
+    return next;
+  });
 }
 
 /** 移动端布局为空时回退桌面，避免设计器/查看器误显空白画布。 */
@@ -421,6 +611,24 @@ function validateWidgetSet(
   }
 }
 
+function validateTabWidgetsDeep(
+  widgets: DashboardWidget[],
+  cols: number,
+  issues: LayoutGeometryIssue[],
+  scopePrefix: string,
+): void {
+  for (const w of widgets) {
+    if (w.type !== 'tab') continue;
+    const cfg = parseTabConfig(w.config);
+    for (const tab of cfg.tabs ?? []) {
+      if (!tab.widgets?.length) continue;
+      const scope = `${scopePrefix}Tab「${tab.label}」内`;
+      validateWidgetSet(tab.widgets, cols, issues, scope);
+      validateTabWidgetsDeep(tab.widgets, cols, issues, scope);
+    }
+  }
+}
+
 export function validateLayoutGeometry(
   layout: DashboardLayout,
   cols = layout.grid?.cols ?? 12,
@@ -429,27 +637,13 @@ export function validateLayoutGeometry(
     return [];
   }
   const issues: LayoutGeometryIssue[] = [];
-  const allIds = new Set(flattenLayoutWidgets(layout).map((w) => w.id));
 
   validateWidgetSet(layout.widgets ?? [], cols, issues, '');
-
-  for (const w of layout.widgets ?? []) {
-    if (w.type !== 'tab') continue;
-    const cfg = (w.config ?? {}) as TabConfig;
-    for (const tab of cfg.tabs ?? []) {
-      if (tab.widgets?.length) {
-        validateWidgetSet(tab.widgets, cols, issues, `Tab「${tab.label}」内`);
-      }
-      for (const wid of tab.widgetIds ?? []) {
-        if (!allIds.has(wid)) {
-          issues.push({ message: `Tab「${tab.label}」引用了不存在的组件 ${wid}` });
-        }
-      }
-    }
-  }
+  validateTabWidgetsDeep(layout.widgets ?? [], cols, issues, '');
 
   if (layout.mobile?.widgets?.length) {
     validateWidgetSet(layout.mobile.widgets, cols, issues, '移动端');
+    validateTabWidgetsDeep(layout.mobile.widgets, cols, issues, '移动端');
   }
 
   return issues;

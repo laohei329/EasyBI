@@ -9,9 +9,9 @@ import java.util.regex.Pattern;
 /** publish_token 格式与最小熵校验（公开 API 入口）。 */
 public final class PublishTokenValidator {
 
-    /** 与 DashboardPublishService UUID 无连字符格式一致（32 hex）。 */
-    public static final int MIN_TOKEN_LENGTH = 32;
-    private static final Pattern TOKEN_PATTERN = Pattern.compile("^[a-zA-Z0-9]{32,64}$");
+    /** 与 DashboardPublishService UUID 无连字符格式一致（32 hex 明文 token）。 */
+    public static final int TOKEN_LENGTH = 32;
+    private static final Pattern TOKEN_PATTERN = Pattern.compile("^[a-fA-F0-9]{32}$");
 
     private static final Set<String> BLOCKED_TOKENS = Set.of(
             "demo-sales-publish",
@@ -28,7 +28,7 @@ public final class PublishTokenValidator {
             throw new BizException(404, "Published dashboard not found");
         }
         String token = publishToken.trim();
-        if (token.length() < MIN_TOKEN_LENGTH || !TOKEN_PATTERN.matcher(token).matches()) {
+        if (token.length() != TOKEN_LENGTH || !TOKEN_PATTERN.matcher(token).matches()) {
             throw new BizException(404, "Published dashboard not found");
         }
         String lower = token.toLowerCase(Locale.ROOT);

@@ -5,7 +5,6 @@ import com.easybi.server.entity.BiQueryLog;
 import com.easybi.server.entity.BiUser;
 import com.easybi.server.mapper.BiQueryLogMapper;
 import com.easybi.server.mapper.BiUserMapper;
-import com.easybi.server.security.UserContextService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -28,8 +27,6 @@ class QueryAuditQueryServiceTest {
     BiQueryLogMapper queryLogMapper;
     @Mock
     BiUserMapper userMapper;
-    @Mock
-    UserContextService userContextService;
 
     @InjectMocks
     QueryAuditQueryService queryService;
@@ -63,22 +60,5 @@ class QueryAuditQueryServiceTest {
         assertEquals("admin", result.items().get(0).username());
         assertEquals("SELECT 1", result.items().get(0).sqlPreview());
         verify(queryLogMapper).selectPage(any(), any());
-    }
-
-    @Test
-    void listQueries_publicUserLabel() {
-        BiQueryLog row = new BiQueryLog();
-        row.setId("log-2");
-        row.setUserId("__public__");
-        row.setChartId("chart-1");
-        row.setCreatedAt(LocalDateTime.now());
-
-        Page<BiQueryLog> page = new Page<>(1, 20);
-        page.setRecords(List.of(row));
-        page.setTotal(1);
-        when(queryLogMapper.selectPage(any(), any())).thenReturn(page);
-
-        var result = queryService.listQueries(1, 20, null, null, null, null, null, null);
-        assertEquals("public", result.items().get(0).username());
     }
 }

@@ -1,7 +1,7 @@
 import { isChartType, normalizePersistedChartConfig, type ChartConfig, type ChartType } from '../types/chart';
-import type { ChartItem, DashboardLayout, DashboardWidget, FilterConfig } from '../types/dashboard';
+import type { ChartItem, DashboardLayout, DashboardWidget, FilterConfig, TabConfig } from '../types/dashboard';
 import { ensureLayoutFreeWidgets, isFreePositionMode } from './layoutFree';
-import { migrateTabWidgetIdsToNested } from './tabMigration';
+import { migrateTabWidgetIdsToNested, stripTabPaneLegacyFields } from './tabLayoutUtils';
 
 export function isBarHorizontal(config: ChartConfig): boolean {
   return isChartType(config, 'bar') && config.barStyle?.orientation === 'horizontal';
@@ -36,22 +36,41 @@ export function migrateFilterConfig(config: FilterConfig): FilterConfig {
   return next;
 }
 
-function migrateWidgetConfig(widget: DashboardWidget): DashboardWidget {
-  if (widget.type !== 'filter' || !widget.config) return widget;
-  return {
-    ...widget,
-    config: migrateFilterConfig(widget.config as FilterConfig),
-  };
+function sanitizeWidgetForSave(widget: DashboardWidget): DashboardWidget {
+  let next = widget;
+  if (next.type === 'filter' && next.config) {
+    next = { ...next, config: migrateFilterConfig(next.config as FilterConfig) };
+  }
+  if (next.type === 'tab' && next.config) {
+    const cfg = next.config as TabConfig;
+    next = {
+      ...next,
+      config: {
+        ...cfg,
+        tabs: (cfg.tabs ?? []).map((tab) => ({
+          ...stripTabPaneLegacyFields(tab),
+          widgets: (tab.widgets ?? []).map(sanitizeWidgetForSave),
+        })),
+      },
+    };
+  }
+  return next;
 }
 
 export function migrateLayoutConfig(layout: DashboardLayout): DashboardLayout {
   const canvasWidth = layout.grid?.designWidth ?? 1200;
-  let base: DashboardLayout = {
-    ...layout,
-    positionMode: layout.positionMode ?? 'grid',
-    widgets: (layout.widgets ?? []).map(migrateWidgetConfig),
+  let base: DashboardLayout = migrateTabWidgetIdsToNested(layout);
+  base = {
+    ...base,
+    positionMode: base.positionMode ?? 'grid',
+    widgets: (base.widgets ?? []).map(sanitizeWidgetForSave),
+    mobile: base.mobile
+      ? {
+          ...base.mobile,
+          widgets: (base.mobile.widgets ?? []).map(sanitizeWidgetForSave),
+        }
+      : base.mobile,
   };
-  base = migrateTabWidgetIdsToNested(base);
   if (isFreePositionMode(base)) {
     return ensureLayoutFreeWidgets(base, canvasWidth);
   }

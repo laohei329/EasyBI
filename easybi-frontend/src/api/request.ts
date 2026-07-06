@@ -25,6 +25,7 @@ type StoredUser = {
 };
 
 export const userStorage = {
+  /** 仅 UI 展示缓存，不参与鉴权（hydrate 始终走 /auth/session）。 */
   get: (): StoredUser | null => {
     const raw = localStorage.getItem(USER_KEY);
     if (!raw) return null;
@@ -91,6 +92,12 @@ request.interceptors.response.use(
     },
     onForbiddenAfterSync: () => {
       message.warning('权限已变更，部分操作可能不可用，请刷新页面或重新进入');
+      void import('./queryClientHolder').then(({ getBoundQueryClient }) => {
+        void import('./queryKeys').then(({ invalidateQueriesForSessionPermissionChange }) => {
+          const client = getBoundQueryClient();
+          if (client) invalidateQueriesForSessionPermissionChange(client);
+        });
+      });
     },
   }),
 );

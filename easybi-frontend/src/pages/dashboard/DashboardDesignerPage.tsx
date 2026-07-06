@@ -1,14 +1,15 @@
 /**
  * Phase 2 仪表盘设计器：拖拽布局 + 配置面板 + 实时预览。
  */
-import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, Layout, message } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { fetchDashboard, saveDashboard, checkPublishReadiness } from '../../api/dashboard';
+import { fetchDashboard, fetchDashboardFieldValues, saveDashboard } from '../../api/dashboard';
 import { axiosErrorMessage, isAxiosConflictError } from '../../api/request';
 import { invalidateDashboardQueries, queryKeys } from '../../api/queryKeys';
 import { fetchDatasets } from '../../api/dataset';
+import type { FieldValuesOptions } from '../../api/dataset';
 import { queryDashboard } from '../../api/query';
 import { normalizeDashboardForSave } from '../../utils/configMigration';
 import { confirmDirtyLeave } from '../../utils/confirmDirtyLeave';
@@ -16,10 +17,7 @@ import {
   collectDashboardValidationIssues,
   formatDashboardValidationIssues,
 } from '../../utils/validateDashboard';
-import {
-  formatPublishReadinessIssues,
-} from '../../utils/validatePublishReadiness';
-import { defaultTabPanes, syncLayoutWidgets } from './dashboardLayout';
+import { defaultTabPanes, prepareDashboardForSave } from './dashboardLayout';
 import {
   buildDesignerDashboardQuery,
   chartsDraftSnapshot,
@@ -37,6 +35,7 @@ import type { ChartQueryResult } from '../../types/chart';
 import type { DashboardWidget } from '../../types/dashboard';
 import { themeToCssVars } from '../../utils/dashboardTheme';
 import { handleChartSliceClick } from '../../utils/chartInteraction';
+import type { FilterFieldValuesLoader } from '../../utils/filterFieldValues';
 import { dashboardUpdateMessage, useDashboardWebSocket } from '../../hooks/useDashboardWebSocket';
 import ComponentPanel from './designer/ComponentPanel';
 import DesignerChartPreviewDrawer from './designer/DesignerChartPreviewDrawer';
@@ -197,6 +196,7 @@ export default function DashboardDesignerPage() {
       message.info(dashboardUpdateMessage(event));
       if (!state.dirty && id) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard(id) });
+        void queryClient.invalidateQueries({ queryKey: ['designer-batch'] });
       }
     },
   });
@@ -220,6 +220,34 @@ export default function DashboardDesignerPage() {
   );
   const datasetFieldsByDatasetId = useDatasetFieldsMap(datasetIds, canEdit);
 
+  const fieldValuesScopeKey = useMemo(
+    () => JSON.stringify({ tab: tabActiveKeys, mode: layoutMode }),
+    [tabActiveKeys, layoutMode],
+  );
+
+  const fieldValuesLoader = useMemo<FilterFieldValuesLoader | undefined>(() => {
+    if (!id) return undefined;
+    const scope = { tabActiveKeys, layoutMode };
+    return async (datasetId, fieldName, parentField, cascade) => {
+      const options: FieldValuesOptions = {};
+      if (parentField) options.parentField = parentField;
+      if (cascade?.cascadeField) {
+        options.cascadeField = cascade.cascadeField;
+        if (cascade.cascadeValues?.length) {
+          options.cascadeValues = cascade.cascadeValues;
+        } else if (cascade.cascadeValue) {
+          options.cascadeValue = cascade.cascadeValue;
+        }
+      }
+      return fetchDashboardFieldValues(id, datasetId, fieldName, options, scope);
+    };
+  }, [id, tabActiveKeys, layoutMode]);
+
+  const fieldValuesQueryKeyPrefix = useMemo(
+    () => (id ? queryKeys.dashboardFieldValues(id, fieldValuesScopeKey) : undefined),
+    [id, fieldValuesScopeKey],
+  );
+
   const chartsDraftKey = useMemo(() => chartsDraftSnapshot(charts), [charts]);
   const [debouncedDraftKey, setDebouncedDraftKey] = useState(chartsDraftKey);
 
@@ -236,19 +264,23 @@ export default function DashboardDesignerPage() {
       linkageFilter,
       drillStacks,
       datasetFieldsByDatasetId,
+      layoutMode,
+      tabActiveKeys,
     );
-    return applyDesignerQueryScope(body, layoutConfig, charts, tabActiveKeys);
-  }, [layoutConfig, charts, globalFilters, linkageFilter, drillStacks, tabActiveKeys, datasetFieldsByDatasetId]);
+    return applyDesignerQueryScope(body, layoutConfig, charts, tabActiveKeys, layoutMode);
+  }, [layoutConfig, charts, globalFilters, linkageFilter, drillStacks, tabActiveKeys, layoutMode, datasetFieldsByDatasetId]);
   const filterQueryKey = JSON.stringify({
     widgetIds: queryBody.widgetIds,
     runtimeFilters: queryBody.runtimeFilters,
     chartFilters: queryBody.chartFilters,
     chartConfigOverrides: queryBody.chartConfigOverrides,
     draftCharts: queryBody.draftCharts,
+    tabActiveKeys: queryBody.tabActiveKeys,
+    layoutMode: queryBody.layoutMode,
     drillStacks,
   });
 
-  const { data: batchQuery = [], isFetching: batchFetching } = useQuery({
+  const { data: batchQuery = [], isPending: batchPending, isFetching: batchFetching } = useQuery({
     queryKey: queryKeys.designerBatch(id!, debouncedDraftKey, filterQueryKey),
     queryFn: () => {
       flushDesignerChartFormToStore();
@@ -261,10 +293,13 @@ export default function DashboardDesignerPage() {
           state.linkageFilter,
           state.drillStacks,
           datasetFieldsByDatasetId,
+          state.layoutMode,
+          state.tabActiveKeys,
         ),
         state.layoutConfig,
         state.charts,
         state.tabActiveKeys,
+        state.layoutMode,
       );
       return queryDashboard(id!, body).then((results) =>
         mergeConfigIncompleteQueryResults(state.charts, results),
@@ -272,8 +307,9 @@ export default function DashboardDesignerPage() {
     },
     enabled: !!id && charts.length > 0 && canEdit,
     staleTime: 0,
-    placeholderData: keepPreviousData,
   });
+
+  const canvasQueryPending = batchPending || batchFetching;
 
   const queryMap = useMemo(() => {
     const m = new Map<string, ChartQueryResult>();
@@ -305,18 +341,28 @@ export default function DashboardDesignerPage() {
       prevPreviewChartKeyRef.current = chartKey;
     }
   }, [configWidgetId, previewChart]);
-  const previewExportBody = useMemo(
-    () =>
-      buildDesignerDashboardQuery(
-        layoutConfig,
-        charts,
-        globalFilters,
-        linkageFilter,
-        drillStacks,
-        datasetFieldsByDatasetId,
-      ),
-    [layoutConfig, charts, globalFilters, linkageFilter, drillStacks, datasetFieldsByDatasetId],
-  );
+  const previewExportBody = useMemo(() => {
+    const body = buildDesignerDashboardQuery(
+      layoutConfig,
+      charts,
+      globalFilters,
+      linkageFilter,
+      drillStacks,
+      datasetFieldsByDatasetId,
+      layoutMode,
+      tabActiveKeys,
+    );
+    return applyDesignerQueryScope(body, layoutConfig, charts, tabActiveKeys, layoutMode);
+  }, [
+    layoutConfig,
+    charts,
+    globalFilters,
+    linkageFilter,
+    drillStacks,
+    datasetFieldsByDatasetId,
+    layoutMode,
+    tabActiveKeys,
+  ]);
 
   useEffect(() => {
     if (!dashboard) return;
@@ -357,53 +403,78 @@ export default function DashboardDesignerPage() {
   const saveMutation = useMutation({
     mutationFn: () => {
       const state = useDashboardStore.getState();
-      const syncedLayout = syncLayoutWidgets(state.layoutConfig, state.charts);
+      const { layoutConfig: preparedLayout, charts: preparedCharts } = prepareDashboardForSave(
+        state.layoutConfig,
+        state.charts,
+      );
       return saveDashboard(id!, {
         version: state.version,
         name: state.name,
         description: state.description,
         layoutConfig: {
-          ...syncedLayout,
+          ...preparedLayout,
           grid: {
-            ...syncedLayout.grid,
+            ...preparedLayout.grid,
             designWidth: gridWidth,
-            rowHeightRatio: computeRowHeightRatio(gridWidth, syncedLayout),
+            rowHeightRatio: computeRowHeightRatio(gridWidth, preparedLayout),
           },
         },
         themeConfig: state.themeConfig,
-        charts: state.charts,
+        charts: preparedCharts,
       });
     },
     onSuccess: (res) => {
       message.success('保存成功');
       setVersion(res.version);
       const state = useDashboardStore.getState();
+      const prepared = prepareDashboardForSave(state.layoutConfig, state.charts);
       const normalized = normalizeDashboardForSave({
         version: res.version,
         name: state.name,
         description: state.description,
-        layoutConfig: syncLayoutWidgets(state.layoutConfig, state.charts),
+        layoutConfig: prepared.layoutConfig,
         themeConfig: state.themeConfig,
-        charts: state.charts,
+        charts: prepared.charts,
       });
       useDashboardStore.setState({
         layoutConfig: normalized.layoutConfig,
         charts: normalized.charts,
+        remoteLayoutConflict: null,
+        layoutPatchBlocked: false,
       });
       markClean();
       if (id) discardSliceCache(id);
       if (id) invalidateDashboardQueries(queryClient, id);
     },
-    onError: (e: unknown) => {
-      if (isAxiosConflictError(e)) {
-        message.warning('保存冲突，请刷新页面后重试');
+    onError: async (e: unknown) => {
+      if (isAxiosConflictError(e) && id) {
+        try {
+          const detail = await fetchDashboard(id);
+          setVersion(detail.version);
+          const state = useDashboardStore.getState();
+          if (!state.dirty) {
+            state.syncRemoteLayoutAfterConflict(detail);
+            useDashboardStore.setState({ remoteLayoutConflict: null });
+            message.warning('保存冲突，已同步服务端布局');
+          } else {
+            useDashboardStore.setState({
+              remoteLayoutConflict: {
+                message:
+                  '保存冲突：图表配置仍有未保存修改，请先保存图表后再刷新页面',
+              },
+            });
+            message.warning(
+              '保存冲突：图表配置仍有未保存修改，请先保存图表后再刷新页面',
+            );
+          }
+        } catch {
+          message.warning('保存冲突，请刷新页面后重试');
+        }
       } else {
         message.error(axiosErrorMessage(e));
       }
     },
   });
-
-  const [publishCheckPending, setPublishCheckPending] = useState(false);
 
   const handleSave = async () => {
     if (!dashboard?.canEdit) {
@@ -412,31 +483,14 @@ export default function DashboardDesignerPage() {
     }
     flushDesignerChartFormToStore();
     const state = useDashboardStore.getState();
-    const syncedLayout = syncLayoutWidgets(state.layoutConfig, state.charts);
-    const issues = collectDashboardValidationIssues(state.charts, syncedLayout);
+    const { layoutConfig: preparedLayout, charts: preparedCharts } = prepareDashboardForSave(
+      state.layoutConfig,
+      state.charts,
+    );
+    const issues = collectDashboardValidationIssues(preparedCharts, preparedLayout);
     if (issues.length) {
       message.error(`配置不完整，无法保存：${formatDashboardValidationIssues(issues)}`);
       return;
-    }
-    if (dashboard?.published && dashboard.publishRequireAuth === false) {
-      setPublishCheckPending(true);
-      try {
-        const readiness = await checkPublishReadiness(id!, {
-          requireAuth: false,
-          charts: state.charts,
-        });
-        if (readiness.issues.length) {
-          message.error(
-            `已匿名发布，当前配置不满足公开约束：${formatPublishReadinessIssues(readiness.issues)}`,
-          );
-          return;
-        }
-      } catch (e: unknown) {
-        message.error(axiosErrorMessage(e));
-        return;
-      } finally {
-        setPublishCheckPending(false);
-      }
     }
     saveMutation.mutate();
   };
@@ -454,7 +508,7 @@ export default function DashboardDesignerPage() {
     <div style={{ ...themeToCssVars(themeConfig) }}>
       <DesignerToolbar
         dashboardId={id}
-        saving={saveMutation.isPending || publishCheckPending}
+        saving={saveMutation.isPending}
         onSave={handleSave}
         showVersionHistory={!!dashboard.canResourceManage}
         chartPreviewAvailable={!!previewChart}
@@ -483,7 +537,7 @@ export default function DashboardDesignerPage() {
             themeConfig={themeConfig}
             charts={charts}
             queryMap={queryMap}
-            queryPending={batchFetching}
+            queryPending={canvasQueryPending}
             width={gridWidth}
             editable={canEdit}
             layoutMode={layoutMode}
@@ -515,13 +569,15 @@ export default function DashboardDesignerPage() {
               if (!chart) return;
               handleChartSliceClick(chart, fieldName, value, {
                 navigate,
-                drillStacks,
                 setDrillStack,
                 setLinkageFilter,
                 clearLinkage,
               });
             }}
             onClearLinkage={() => clearLinkage()}
+            fieldValuesLoader={fieldValuesLoader}
+            fieldValuesQueryKeyPrefix={fieldValuesQueryKeyPrefix}
+            filterQueryScope={{ tabActiveKeys, layoutMode }}
           />
         </Content>
         <ResizablePanel
@@ -557,7 +613,6 @@ export default function DashboardDesignerPage() {
           if (!chart) return;
           handleChartSliceClick(chart, fieldName, value, {
             navigate,
-            drillStacks,
             setDrillStack,
             setLinkageFilter,
             clearLinkage,

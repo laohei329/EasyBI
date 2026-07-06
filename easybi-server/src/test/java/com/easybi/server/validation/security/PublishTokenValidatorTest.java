@@ -29,4 +29,12 @@ class PublishTokenValidatorTest {
                 () -> PublishTokenValidator.validate("demo-sales-publish"));
         assertEquals(404, ex.getCode());
     }
+
+    @Test
+    void rejectsStoredHashAsUrlToken() {
+        String storedHash = "a".repeat(64);
+        BizException ex = assertThrows(BizException.class,
+                () -> PublishTokenValidator.validate(storedHash));
+        assertEquals(404, ex.getCode());
+    }
 }

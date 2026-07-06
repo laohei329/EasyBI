@@ -17,6 +17,7 @@ import {
 import DesignerThemePanel from './DesignerThemePanel';
 import DesignerVersionHistoryDrawer from './DesignerVersionHistoryDrawer';
 import { useNavigate } from 'react-router-dom';
+import { fetchDashboard } from '../../../api/dashboard';
 import { useDashboardStore } from '../../../stores/useDashboardStore';
 
 interface Props {
@@ -70,6 +71,8 @@ export default function DesignerToolbar({
     widgetClipboard,
     remoteLayoutConflict,
     dismissRemoteLayoutConflict,
+    layoutPatchBlocked,
+    pullRemoteLayoutAfterConflict,
     globalFilters,
   } = useDashboardStore(
     useShallow((s) => ({
@@ -100,6 +103,8 @@ export default function DesignerToolbar({
       widgetClipboard: s.widgetClipboard,
       remoteLayoutConflict: s.remoteLayoutConflict,
       dismissRemoteLayoutConflict: s.dismissRemoteLayoutConflict,
+      layoutPatchBlocked: s.layoutPatchBlocked,
+      pullRemoteLayoutAfterConflict: s.pullRemoteLayoutAfterConflict,
       globalFilters: s.globalFilters,
     })),
   );
@@ -166,10 +171,23 @@ export default function DesignerToolbar({
       <Typography.Text type="secondary">
         v{version}
         {dirty ? ' · 未保存' : ''}
-        {!layoutDirty && dirty ? ' · 布局已同步' : ''}
-        {layoutDirty && !dirty ? ' · 布局未同步' : ''}
-        {remoteLayoutConflict ? ' · 布局冲突' : ''}
+        {!layoutDirty && !dirty && !remoteLayoutConflict && !layoutPatchBlocked ? ' · 布局已同步' : ''}
+        {layoutDirty && !dirty && !layoutPatchBlocked ? ' · 布局未同步' : ''}
+        {layoutPatchBlocked || remoteLayoutConflict ? ' · 布局冲突' : ''}
       </Typography.Text>
+      {remoteLayoutConflict?.canPullRemote && (
+        <Button
+          size="small"
+          type="primary"
+          onClick={() => {
+            void fetchDashboard(dashboardId).then((detail) => {
+              pullRemoteLayoutAfterConflict(detail);
+            });
+          }}
+        >
+          拉取远端布局
+        </Button>
+      )}
       {remoteLayoutConflict && (
         <Button size="small" danger onClick={dismissRemoteLayoutConflict}>
           知道了

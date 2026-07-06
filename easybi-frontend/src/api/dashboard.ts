@@ -17,9 +17,16 @@ import type {
   DashboardVersionSummary,
   PublishRequest,
   PublishResponse,
-  PublishReadiness,
   VersionResponse,
 } from '../types/dashboard';
+import type { FieldValuesResult } from '../types/dataset';
+import type { FieldValuesOptions } from './dataset';
+import type { DashboardQueryScopeOptions } from '../utils/dashboardQueryScope';
+
+export type DashboardFieldValuesScope = Pick<
+  DashboardQueryScopeOptions,
+  'tabActiveKeys' | 'viewportWidth' | 'layoutMode'
+>;
 
 export async function fetchDashboards(): Promise<DashboardSummary[]> {
   const res = await request.get<ApiResponse<DashboardSummary[]>>('/dashboards');
@@ -29,6 +36,30 @@ export async function fetchDashboards(): Promise<DashboardSummary[]> {
 export async function fetchDashboard(id: string): Promise<DashboardDetail> {
   const res = await request.get<ApiResponse<DashboardDetail>>(`/dashboards/${id}`);
   return normalizeDashboardDetail(unwrap(res));
+}
+
+export async function fetchDashboardFieldValues(
+  dashboardId: string,
+  datasetId: string,
+  fieldName: string,
+  options?: FieldValuesOptions,
+  scope?: DashboardFieldValuesScope,
+): Promise<FieldValuesResult> {
+  const params: Record<string, string | string[] | number> = {};
+  if (options?.parentField) params.parentField = options.parentField;
+  if (options?.cascadeField) params.cascadeField = options.cascadeField;
+  if (options?.cascadeValue) params.cascadeValue = options.cascadeValue;
+  if (options?.cascadeValues?.length) params.cascadeValues = options.cascadeValues;
+  if (scope?.tabActiveKeys && Object.keys(scope.tabActiveKeys).length > 0) {
+    params.tabActiveKeys = JSON.stringify(scope.tabActiveKeys);
+  }
+  if (scope?.viewportWidth != null) params.viewportWidth = scope.viewportWidth;
+  if (scope?.layoutMode) params.layoutMode = scope.layoutMode;
+  const res = await request.get<ApiResponse<FieldValuesResult>>(
+    `/dashboards/${dashboardId}/datasets/${datasetId}/fields/${encodeURIComponent(fieldName)}/values`,
+    { params: Object.keys(params).length ? params : undefined },
+  );
+  return unwrap(res);
 }
 
 export async function createDashboard(body: DashboardCreateRequest): Promise<VersionResponse> {
@@ -108,35 +139,6 @@ export async function rotatePublishToken(
 
 export async function unpublishDashboard(id: string): Promise<VersionResponse> {
   const res = await request.post<ApiResponse<VersionResponse>>(`/dashboards/${id}/unpublish`);
-  return unwrap(res);
-}
-
-export async function fetchPublishReadiness(
-  id: string,
-  requireAuth?: boolean,
-): Promise<PublishReadiness> {
-  const res = await request.get<ApiResponse<PublishReadiness>>(
-    `/dashboards/${id}/publish-readiness`,
-    { params: { requireAuth } },
-  );
-  return unwrap(res);
-}
-
-/** 设计器保存前：对草稿 charts 校验匿名发布约束（服务端与 publish 同源逻辑）。 */
-export async function checkPublishReadiness(
-  id: string,
-  body: { requireAuth?: boolean; charts: DashboardSaveRequest['charts'] },
-): Promise<PublishReadiness> {
-  const normalized = normalizeDashboardForSave({
-    version: 0,
-    name: '',
-    layoutConfig: { grid: { cols: 12, rowHeight: 30, margin: [8, 8] }, widgets: [] },
-    charts: body.charts,
-  });
-  const res = await request.post<ApiResponse<PublishReadiness>>(
-    `/dashboards/${id}/publish-readiness`,
-    { requireAuth: body.requireAuth, charts: normalized.charts },
-  );
   return unwrap(res);
 }
 

@@ -6,8 +6,9 @@ public record DashboardSummary(
         String description,
         int version,
         boolean published,
-        boolean publishRequireAuth,
         boolean canEdit,
-        boolean canResourceManage
+        boolean canResourceManage,
+        /** 相对路径 `/public/dashboard/{token}`；仅 published 且当前用户 canResourceManage 时返回 */
+        String publishUrl
 ) {
 }

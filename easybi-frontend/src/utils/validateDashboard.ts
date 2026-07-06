@@ -1,6 +1,7 @@
 import type { ChartType } from '../types/chart';
 import type { ChartItem, DashboardLayout, FilterConfig } from '../types/dashboard';
 import { migrateChartItem, migrateFilterConfig } from './configMigrationCore';
+import { iterateFilterWidgets } from './dashboardLayoutUtils';
 import { validateChartConfig, validateForeignChartFields } from './validateChartConfig';
 import { validateFilterConfig } from './validateFilterConfig';
 import { validateLayoutWidgets } from './validateLayoutWidget';
@@ -31,15 +32,15 @@ export function collectDashboardValidationIssues(
     }
   }
 
-  for (const w of layout.widgets ?? []) {
-    if (w.type !== 'filter' || !w.config) continue;
+  iterateFilterWidgets(layout, (w) => {
+    if (!w.config) return;
     const fc = migrateFilterConfig(w.config as FilterConfig);
     const filterIssues = validateFilterConfig(fc);
     const fl = fc.label ?? fc.fieldName ?? w.id;
     for (const i of filterIssues) {
       issues.push(`筛选器「${fl}」：${i.message}`);
     }
-  }
+  });
 
   for (const i of validateLayoutWidgets(layout, charts)) {
     issues.push(i.message);

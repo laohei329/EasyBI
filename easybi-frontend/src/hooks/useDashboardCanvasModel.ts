@@ -35,7 +35,7 @@ export function useDashboardCanvasModel(
   );
 
   const hiddenIds = useMemo(
-    () => (nested ? new Set<string>() : hiddenWidgetIdsByTab(layout, tabActiveKeys)),
+    () => (nested ? new Set<string>() : hiddenWidgetIdsByTab(layout, tabActiveKeys, { layoutMode })),
     [nested, layout, tabActiveKeys],
   );
 

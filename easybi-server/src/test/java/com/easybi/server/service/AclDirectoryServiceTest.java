@@ -54,14 +54,23 @@ class AclDirectoryServiceTest {
     AclDirectoryService aclDirectoryService;
 
     @Test
-    void listSubjects_withoutResourceId_requiresGlobalManage() {
+    void requireListSubjectsAccess_withoutResourceId_requiresGlobalManage() {
         doThrow(new BizException(403, "Forbidden"))
                 .when(permissionChecker).requireAnyPermission(
                         Permissions.DASHBOARD_MANAGE,
                         Permissions.DATASET_MANAGE,
                         Permissions.DATASOURCE_MANAGE);
 
-        assertThrows(BizException.class, () -> aclDirectoryService.listSubjects(null, null));
+        assertThrows(BizException.class, () -> aclDirectoryService.requireListSubjectsAccess(null, null));
+    }
+
+    @Test
+    void requireListSubjectsAccess_scoped_requiresResourceManage() {
+        doThrow(new BizException(403, "Forbidden"))
+                .when(aclManageAuthorization).requireResourceManage("dashboard", "d1");
+
+        assertThrows(BizException.class,
+                () -> aclDirectoryService.requireListSubjectsAccess("dashboard", "d1"));
     }
 
     @Test
@@ -100,7 +109,6 @@ class AclDirectoryServiceTest {
 
         AclSubjectsResponse response = aclDirectoryService.listSubjects("dashboard", "d1");
 
-        verify(aclManageAuthorization).requireResourceManage("dashboard", "d1");
         assertEquals(1, response.users().size());
         assertEquals("u-on-acl", response.users().get(0).subjectId());
         assertEquals(2, response.roles().size());

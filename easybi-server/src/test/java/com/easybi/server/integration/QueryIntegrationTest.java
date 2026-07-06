@@ -58,7 +58,7 @@ class QueryIntegrationTest {
 
     @Test
     void queryDashboardReturnsChartResults() throws Exception {
-        when(dashboardQueryService.queryDashboard(eq("dash-1"), any(), any(), any(), any(), any()))
+        when(dashboardQueryService.queryDashboard(eq("dash-1"), any()))
                 .thenReturn(List.of(ChartQueryResult.success("chart-1", List.of("a"), List.of(), 5L, false)));
 
         mockMvc.perform(post("/api/v1/query/dashboard/dash-1")
@@ -70,7 +70,7 @@ class QueryIntegrationTest {
 
     @Test
     void queryDashboardMapsBizExceptionToR() throws Exception {
-        when(dashboardQueryService.queryDashboard(eq("dash-1"), any(), any(), any(), any(), any()))
+        when(dashboardQueryService.queryDashboard(eq("dash-1"), any()))
                 .thenThrow(new BizException(403, "Chart type not allowed"));
 
         mockMvc.perform(post("/api/v1/query/dashboard/dash-1")

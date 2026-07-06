@@ -25,8 +25,9 @@ import {
   fetchRoles,
   updateRole,
 } from '../../api/role';
-import { queryKeys } from '../../api/queryKeys';
+import { queryKeys, invalidatePermissionAdminQueries } from '../../api/queryKeys';
 import { axiosErrorMessage } from '../../api/request';
+import { useAuthStore } from '../../stores/useAuthStore';
 import type { RoleCreateRequest, RoleResponse, RoleUpdateRequest } from '../../types/role';
 import { PERMISSION_LABELS } from '../../constants/permissions';
 
@@ -65,6 +66,8 @@ export default function RoleAdminPage() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.roles() });
     void queryClient.invalidateQueries({ queryKey: queryKeys.userRoleOptions() });
     void queryClient.invalidateQueries({ queryKey: ['acl-subjects'] });
+    invalidatePermissionAdminQueries(queryClient);
+    void useAuthStore.getState().forceSyncSession();
   };
 
   const createMutation = useMutation({

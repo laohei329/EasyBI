@@ -6,19 +6,21 @@ import { Button, Card, Spin, Typography } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { fetchDashboard } from '../../api/dashboard';
+import { fetchDashboard, fetchDashboardFieldValues } from '../../api/dashboard';
 import { invalidateDashboardQueries, queryKeys } from '../../api/queryKeys';
 import QueryErrorAlert from '../../components/query/QueryErrorAlert';
 import { queryDashboard } from '../../api/query';
 import DashboardCanvas from '../../components/dashboard/DashboardCanvas';
 import { applyGlobalFilterChange } from '../../utils/globalFilterState';
-import { clearCascadeDescendantFilters } from '../../utils/filterCascade';
+import { clearCascadeDescendantFilters, resetAllGlobalFilters } from '../../utils/filterCascade';
 import { handleChartSliceClick } from '../../utils/chartInteraction';
 import { parseThemeConfig, themeToCssVars } from '../../utils/dashboardTheme';
 import { useDashboardWebSocket } from '../../hooks/useDashboardWebSocket';
 import { useDashboardRuntime, useDashboardGridWidth } from '../../hooks/useDashboardRuntime';
 import { preloadDashboardChartPlugins } from '../../plugins/charts/registry';
 import { resolveViewerLayout, viewerGridCentered } from '../../utils/dashboardLayoutUtils';
+import type { FieldValuesOptions } from '../../api/dataset';
+import type { FilterFieldValuesLoader } from '../../utils/filterFieldValues';
 
 export default function DashboardViewerPage() {
   const navigate = useNavigate();
@@ -39,6 +41,15 @@ export default function DashboardViewerPage() {
     enabled: !!id,
   });
 
+  const [viewportWidth, setViewportWidth] = useState(
+    () => (typeof window !== 'undefined' ? window.innerWidth : 1200),
+  );
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   const {
     globalFilters,
     setGlobalFilters,
@@ -51,16 +62,10 @@ export default function DashboardViewerPage() {
     queryBody,
     queryBodyKey,
     queryMapFromResults,
-  } = useDashboardRuntime(dashboard, searchParams, { enableInteraction: true });
-
-  const [viewportWidth, setViewportWidth] = useState(
-    () => (typeof window !== 'undefined' ? window.innerWidth : 1200),
-  );
-  useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
+  } = useDashboardRuntime(dashboard, searchParams, {
+    enableInteraction: true,
+    viewportWidth,
+  });
 
   const viewerLayout = useMemo(
     () => (dashboard ? resolveViewerLayout(dashboard.layoutConfig, viewportWidth) : undefined),
@@ -76,6 +81,35 @@ export default function DashboardViewerPage() {
     gridWidth,
     viewerLayout ?? dashboard?.layoutConfig,
   );
+
+  const fieldValuesScopeKey = useMemo(
+    () => JSON.stringify({ tab: tabActiveKeys, vw: viewportWidth }),
+    [tabActiveKeys, viewportWidth],
+  );
+
+  const fieldValuesLoader = useMemo<FilterFieldValuesLoader | undefined>(() => {
+    if (!id) return undefined;
+    const scope = { tabActiveKeys, viewportWidth };
+    return async (datasetId, fieldName, parentField, cascade) => {
+      const options: FieldValuesOptions = {};
+      if (parentField) options.parentField = parentField;
+      if (cascade?.cascadeField) {
+        options.cascadeField = cascade.cascadeField;
+        if (cascade.cascadeValues?.length) {
+          options.cascadeValues = cascade.cascadeValues;
+        } else if (cascade.cascadeValue) {
+          options.cascadeValue = cascade.cascadeValue;
+        }
+      }
+      return fetchDashboardFieldValues(id, datasetId, fieldName, options, scope);
+    };
+  }, [id, tabActiveKeys, viewportWidth]);
+
+  const fieldValuesQueryKeyPrefix = useMemo(
+    () => (id ? queryKeys.dashboardFieldValues(id, fieldValuesScopeKey) : undefined),
+    [id, fieldValuesScopeKey],
+  );
+
   useEffect(() => {
     if (!dashboard?.charts?.length) return;
     void preloadDashboardChartPlugins(dashboard.charts);
@@ -95,6 +129,7 @@ export default function DashboardViewerPage() {
     data: queryResults = [],
     isError: queryError,
     isPending: queryPending,
+    isFetching: queryFetching,
     error: queryErr,
   } = useQuery({
     queryKey: queryKeys.dashboardQuery(id!, queryBodyKey),
@@ -105,6 +140,8 @@ export default function DashboardViewerPage() {
 
   const theme = parseThemeConfig(dashboard?.themeConfig as Record<string, unknown> | undefined);
   const queryMap = queryMapFromResults(queryResults);
+  const queryDataLoading = (queryPending || queryFetching) && queryResults.length === 0;
+  const canvasQueryPending = queryPending || queryFetching;
 
   if (!id) {
     return (
@@ -126,9 +163,7 @@ export default function DashboardViewerPage() {
     (f) => f.value?.trim() || f.valueTo?.trim() || (f.values?.length ?? 0) > 0,
   );
   const resetFilters = () => {
-    setGlobalFilters((prev) =>
-      prev.map((f) => ({ ...f, value: '', valueTo: '', values: undefined })),
-    );
+    setGlobalFilters((prev) => resetAllGlobalFilters(dashboard.layoutConfig, prev));
   };
 
   return (
@@ -166,14 +201,14 @@ export default function DashboardViewerPage() {
         </div>
       </div>
       {queryError && <QueryErrorAlert error={queryErr} />}
-      {queryPending && queryResults.length === 0 && (
+      {queryDataLoading ? (
         <div style={{ marginBottom: 8, textAlign: 'center' }}>
           <Spin size="small" />{' '}
           <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
             正在加载图表数据…
           </Typography.Text>
         </div>
-      )}
+      ) : null}
       {linkageFilter && (
         <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
           联动筛选：{linkageFilter.fieldName} = {linkageFilter.value}
@@ -197,7 +232,7 @@ export default function DashboardViewerPage() {
           themeConfig={theme}
           charts={dashboard.charts}
           queryMap={queryMap}
-          queryPending={queryPending}
+          queryPending={canvasQueryPending}
           width={gridWidth}
           editable={false}
           globalFilters={globalFilters}
@@ -232,14 +267,23 @@ export default function DashboardViewerPage() {
             if (!chart) return;
             handleChartSliceClick(chart, fieldName, value, {
               navigate,
-              drillStacks,
-              setDrillStack: (cid, stack) =>
-                setDrillStacks((prev) => ({ ...prev, [cid]: stack })),
+              setDrillStack: (cid, stackOrUpdater) =>
+                setDrillStacks((prev) => {
+                  const current = prev[cid] ?? [];
+                  const next =
+                    typeof stackOrUpdater === 'function'
+                      ? stackOrUpdater(current)
+                      : stackOrUpdater;
+                  return { ...prev, [cid]: next };
+                }),
               setLinkageFilter,
               clearLinkage: () => setLinkageFilter(null),
             });
           }}
           onClearLinkage={() => setLinkageFilter(null)}
+          fieldValuesLoader={fieldValuesLoader}
+          fieldValuesQueryKeyPrefix={fieldValuesQueryKeyPrefix}
+          filterQueryScope={{ tabActiveKeys, viewportWidth }}
         />
         </div>
       </div>

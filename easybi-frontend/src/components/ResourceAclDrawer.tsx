@@ -22,8 +22,9 @@ import {
   listResourcePermissions,
   revokeResourcePermission,
 } from '../api/permission';
-import { queryKeys } from '../api/queryKeys';
+import { invalidateResourceAclQueries, queryKeys } from '../api/queryKeys';
 import { axiosErrorMessage } from '../api/request';
+import { useAuthStore } from '../stores/useAuthStore';
 import type {
   AclPermission,
   AclSubjectType,
@@ -122,6 +123,8 @@ export default function ResourceAclDrawer({
       form.resetFields(['subjectId', 'permission']);
       form.setFieldsValue({ resourceType, resourceId, subjectType: 'role', permission: 'view' });
       queryClient.invalidateQueries({ queryKey });
+      invalidateResourceAclQueries(queryClient, resourceType, resourceId);
+      void useAuthStore.getState().forceSyncSession();
     },
     onError: (e: unknown) => message.error(axiosErrorMessage(e)),
   });
@@ -131,6 +134,8 @@ export default function ResourceAclDrawer({
     onSuccess: () => {
       message.success('已撤销');
       queryClient.invalidateQueries({ queryKey });
+      invalidateResourceAclQueries(queryClient, resourceType, resourceId);
+      void useAuthStore.getState().forceSyncSession();
     },
     onError: (e: unknown) => message.error(axiosErrorMessage(e)),
   });

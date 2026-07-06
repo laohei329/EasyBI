@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../api/queryKeys';
-import { loadFilterFieldValues } from '../utils/filterFieldValues';
+import { loadFilterFieldValues, type FilterFieldValuesLoader } from '../utils/filterFieldValues';
 import type { FilterCascadeQuery } from '../utils/filterCascade';
 
 export function useFilterFieldValues(
@@ -9,21 +9,36 @@ export function useFilterFieldValues(
   parentField?: string,
   cascade?: FilterCascadeQuery | null,
   requiresCascade?: boolean,
+  loader?: FilterFieldValuesLoader,
+  queryKeyPrefix?: readonly unknown[],
 ) {
   const cascadeReady =
     !requiresCascade ||
     !!(cascade?.cascadeField && (cascade.cascadeValue || cascade.cascadeValues?.length));
 
+  const queryKey = queryKeyPrefix
+    ? [
+        ...queryKeyPrefix,
+        datasetId,
+        fieldName,
+        parentField ?? '',
+        cascade?.cascadeField ?? '',
+        cascade?.cascadeValue ?? '',
+        cascade?.cascadeValues?.join('\0') ?? '',
+      ]
+    : queryKeys.datasetFieldValues(
+        datasetId,
+        fieldName,
+        parentField,
+        cascade?.cascadeField,
+        cascade?.cascadeValue,
+        cascade?.cascadeValues?.join('\0') ?? '',
+      );
+
   return useQuery({
-    queryKey: queryKeys.datasetFieldValues(
-      datasetId,
-      fieldName,
-      parentField,
-      cascade?.cascadeField,
-      cascade?.cascadeValue,
-      cascade?.cascadeValues?.join('\0') ?? '',
-    ),
-    queryFn: () => loadFilterFieldValues(datasetId!, fieldName!, parentField, cascade),
+    queryKey,
+    queryFn: () =>
+      (loader ?? loadFilterFieldValues)(datasetId!, fieldName!, parentField, cascade),
     enabled: !!datasetId && !!fieldName?.trim() && cascadeReady,
     staleTime: 60_000,
     retry: 1,

@@ -84,7 +84,7 @@ class JwtWebSocketHandshakeInterceptorTest {
     }
 
     @Test
-    void acceptsAnonymousPublishTokenWhenAuthNotRequired() {
+    void rejectsAnonymousPublishToken() {
         MockHttpServletRequest servletRequest = new MockHttpServletRequest();
         servletRequest.addParameter("publishToken", VALID_PUBLISH_TOKEN);
         ServerHttpRequest request = new ServletServerHttpRequest(servletRequest);
@@ -92,17 +92,14 @@ class JwtWebSocketHandshakeInterceptorTest {
 
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
-        dashboard.setPublishConfig("{\"requireAuth\":false}");
 
         when(clientIpResolver.resolve(any(HttpServletRequest.class))).thenReturn("127.0.0.1");
         when(authCookieService.readAccessToken(any(HttpServletRequest.class))).thenReturn(Optional.empty());
         when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
-        org.mockito.Mockito.doNothing()
+        doThrow(new BizException(401, "Authentication required for this published dashboard"))
                 .when(publishedDashboardQueryService).requirePublishedMetadataAccess(dashboard);
 
-        assertTrue(interceptor.beforeHandshake(request, response, wsHandler, attributes));
-        assertTrue(attributes.containsKey(JwtWebSocketHandshakeInterceptor.SESSION_PUBLISH_TOKEN_KEY));
-        org.mockito.Mockito.verify(publishedDashboardQueryService).requirePublishedMetadataAccess(dashboard);
+        assertFalse(interceptor.beforeHandshake(request, response, wsHandler, attributes));
     }
 
     @Test
@@ -114,32 +111,11 @@ class JwtWebSocketHandshakeInterceptorTest {
 
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
-        dashboard.setPublishConfig("{\"requireAuth\":false}");
 
         when(clientIpResolver.resolve(any(HttpServletRequest.class))).thenReturn("127.0.0.1");
         when(authCookieService.readAccessToken(any(HttpServletRequest.class))).thenReturn(Optional.empty());
         when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
         doThrow(new BizException(403, "This dashboard requires authentication"))
-                .when(publishedDashboardQueryService).requirePublishedMetadataAccess(dashboard);
-
-        assertFalse(interceptor.beforeHandshake(request, response, wsHandler, attributes));
-    }
-
-    @Test
-    void rejectsPublishTokenWhenRequireAuthEnabled() {
-        MockHttpServletRequest servletRequest = new MockHttpServletRequest();
-        servletRequest.addParameter("publishToken", VALID_PUBLISH_TOKEN);
-        ServerHttpRequest request = new ServletServerHttpRequest(servletRequest);
-        Map<String, Object> attributes = new HashMap<>();
-
-        BiDashboard dashboard = new BiDashboard();
-        dashboard.setId("dash-1");
-        dashboard.setPublishConfig("{\"requireAuth\":true}");
-
-        when(clientIpResolver.resolve(any(HttpServletRequest.class))).thenReturn("127.0.0.1");
-        when(authCookieService.readAccessToken(any(HttpServletRequest.class))).thenReturn(Optional.empty());
-        when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
-        doThrow(new BizException(401, "Authentication required for this published dashboard"))
                 .when(publishedDashboardQueryService).requirePublishedMetadataAccess(dashboard);
 
         assertFalse(interceptor.beforeHandshake(request, response, wsHandler, attributes));
@@ -198,7 +174,6 @@ class JwtWebSocketHandshakeInterceptorTest {
         Claims claims = mock(Claims.class);
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
-        dashboard.setPublishConfig("{\"requireAuth\":false}");
 
         when(clientIpResolver.resolve(any(HttpServletRequest.class))).thenReturn("127.0.0.1");
         when(authCookieService.readAccessToken(any(HttpServletRequest.class))).thenReturn(Optional.of("jwt-token"));

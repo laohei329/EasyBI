@@ -1,7 +1,8 @@
 import { defaultChartConfig, getChartPlugin } from '../../plugins/charts/registry';
 import type { ChartType } from '../../types/chart';
 import type { ChartItem, DashboardLayout, DashboardWidget, TabConfig } from '../../types/dashboard';
-import { defaultWidgetSize, flattenLayoutWidgets, withWidgetMinSizes } from '../../utils/dashboardLayoutUtils';
+import { defaultWidgetSize, flattenLayoutWidgets, pruneOrphanCharts, withWidgetMinSizes } from '../../utils/dashboardLayoutUtils';
+import { migrateLayoutConfig } from '../../utils/configMigrationCore';
 import { resolveKpiWidgetBounds, withKpiWidgetBounds, isKpiChart } from '../../utils/kpiWidgetLayout';
 
 const DEFAULT_GRID = { cols: 12, rowHeight: 30, compactType: 'vertical' as const, margin: [8, 8] };
@@ -32,6 +33,19 @@ function mapTabPaneWidgets(
   chart: ChartItem,
 ): DashboardWidget[] {
   return widgets.map((tw) => {
+    if (tw.type === 'tab') {
+      const cfg = (tw.config ?? {}) as TabConfig;
+      return {
+        ...tw,
+        config: {
+          ...cfg,
+          tabs: (cfg.tabs ?? []).map((tab) => ({
+            ...tab,
+            widgets: mapTabPaneWidgets(tab.widgets ?? [], chart),
+          })),
+        },
+      };
+    }
     if (tw.type !== 'chart') return tw;
     if (tw.refId !== chart.id && tw.id !== chart.widgetId) return tw;
     return withKpiWidgetBounds(
@@ -47,31 +61,44 @@ function mapTabPaneWidgets(
 }
 
 /** 同步 Tab / mobile 内嵌 chart widget 的 id、refId（不复制到根画布）。 */
+function syncChartInWidgetList(widgets: DashboardWidget[], chart: ChartItem): DashboardWidget[] {
+  return widgets.map((w) => {
+    if (w.type === 'tab') {
+      const cfg = (w.config ?? {}) as TabConfig;
+      return {
+        ...w,
+        config: {
+          ...cfg,
+          tabs: (cfg.tabs ?? []).map((tab) => ({
+            ...tab,
+            widgets: mapTabPaneWidgets(tab.widgets ?? [], chart),
+          })),
+        },
+      };
+    }
+    if (w.type !== 'chart' || (w.refId !== chart.id && w.id !== chart.widgetId)) {
+      return w;
+    }
+    return withKpiWidgetBounds(
+      withWidgetMinSizes({
+        ...w,
+        id: chart.widgetId,
+        type: 'chart',
+        refId: chart.id,
+      }),
+      chart,
+    );
+  });
+}
+
 function syncNestedChartWidgets(layout: DashboardLayout, charts: ChartItem[]): DashboardLayout {
   let next = layout;
   for (const chart of charts) {
     next = {
       ...next,
-      widgets: next.widgets.map((w) => {
-        if (w.type !== 'tab') return w;
-        const cfg = (w.config ?? {}) as TabConfig;
-        return {
-          ...w,
-          config: {
-            ...cfg,
-            tabs: (cfg.tabs ?? []).map((tab) => ({
-              ...tab,
-              widgetIds: tab.widgetIds ?? [],
-              widgets: mapTabPaneWidgets(tab.widgets ?? [], chart),
-            })),
-          },
-        };
-      }),
+      widgets: syncChartInWidgetList(next.widgets ?? [], chart),
       mobile: next.mobile
-        ? {
-            ...next.mobile,
-            widgets: mapTabPaneWidgets(next.mobile.widgets ?? [], chart),
-          }
+        ? { ...next.mobile, widgets: syncChartInWidgetList(next.mobile.widgets ?? [], chart) }
         : next.mobile,
     };
   }
@@ -143,6 +170,16 @@ export function newWidgetId(): string {
   return `w-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+/** 保存前：sync layout ↔ charts、legacy 迁移、剔除 orphan charts */
+export function prepareDashboardForSave(
+  layoutConfig: DashboardLayout,
+  charts: ChartItem[],
+): { layoutConfig: DashboardLayout; charts: ChartItem[] } {
+  const synced = syncLayoutWidgets(layoutConfig, charts);
+  const migrated = migrateLayoutConfig(synced);
+  return { layoutConfig: migrated, charts: pruneOrphanCharts(migrated, charts) };
+}
+
 export function emptyChartConfig(chartType: ChartType): ChartItem['config'] {
   return defaultChartConfig(chartType) as ChartItem['config'];
 }
@@ -151,10 +188,10 @@ export function defaultChartType(): ChartType {
   return getChartPlugin('bar')!.type;
 }
 
-/** 新建 Tab 页签默认结构（与后端 widgetIds 契约一致）。 */
+/** 新建 Tab 页签默认结构 */
 export function defaultTabPanes(): TabConfig['tabs'] {
   return [
-    { key: 'tab1', label: '页签一', widgetIds: [], widgets: [] },
-    { key: 'tab2', label: '页签二', widgetIds: [], widgets: [] },
+    { key: 'tab1', label: '页签一', widgets: [] },
+    { key: 'tab2', label: '页签二', widgets: [] },
   ];
 }

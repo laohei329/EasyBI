@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
-  Alert,
   Button,
   Card,
   Collapse,
@@ -11,7 +10,6 @@ import {
   Modal,
   Popconfirm,
   Space,
-  Switch,
   Table,
   Typography,
   message,
@@ -22,14 +20,19 @@ import {
   deleteDashboard,
   fetchDashboardTrash,
   fetchDashboards,
-  fetchPublishReadiness,
   publishDashboard,
   purgeDashboard,
   restoreDashboard,
   rotatePublishToken,
   unpublishDashboard,
 } from '../../api/dashboard';
-import { invalidateDashboardListQueries, queryKeys } from '../../api/queryKeys';
+import {
+  invalidateAllPublicDashboardQueries,
+  invalidateDashboardListQueries,
+  invalidateDashboardQueries,
+  invalidatePublicDashboardQueries,
+  queryKeys,
+} from '../../api/queryKeys';
 import ResourceAclDrawer from '../../components/ResourceAclDrawer';
 import type {
   DashboardCreateRequest,
@@ -41,7 +44,21 @@ import { PERMISSIONS } from '../../constants/permissions';
 import { axiosErrorMessage } from '../../api/request';
 import { useCanManage } from '../../stores/useAuthStore';
 import { canEditDashboard } from '../../utils/dashboardPermissions';
-import { formatPublishReadinessIssues } from '../../utils/validatePublishReadiness';
+
+async function copyPublishUrl(publishUrl: string | null | undefined) {
+  if (!publishUrl) {
+    message.warning('暂无公开链接');
+    return;
+  }
+  const path = publishUrl.startsWith('/') ? publishUrl : `/${publishUrl}`;
+  const full = `${window.location.origin}${path}`;
+  try {
+    await navigator.clipboard.writeText(full);
+    message.success('公开链接已复制');
+  } catch {
+    message.error('复制失败，请手动复制');
+  }
+}
 
 export default function DashboardListPage() {
   const navigate = useNavigate();
@@ -51,12 +68,11 @@ export default function DashboardListPage() {
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishTarget, setPublishTarget] = useState<DashboardSummary | null>(null);
   const [publishMode, setPublishMode] = useState<'publish' | 'rotate'>('publish');
-  const [publishDashboardId, setPublishDashboardId] = useState<string | null>(null);
   const [aclOpen, setAclOpen] = useState(false);
   const [aclTarget, setAclTarget] = useState<DashboardSummary | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
   const [form] = Form.useForm<DashboardCreateRequest>();
-  const [publishForm] = Form.useForm<{ expiresInDays?: number; requireAuth?: boolean }>();
+  const [publishForm] = Form.useForm<{ expiresInDays?: number }>();
 
   const { data = [], isLoading, isError, error } = useQuery({
     queryKey: queryKeys.dashboards(),
@@ -72,40 +88,24 @@ export default function DashboardListPage() {
   const openPublishModal = (row: DashboardSummary, mode: 'publish' | 'rotate') => {
     setPublishTarget(row);
     setPublishMode(mode);
-    setPublishDashboardId(row.id);
-    publishForm.setFieldsValue({
-      expiresInDays: undefined,
-      requireAuth: row.publishRequireAuth ?? true,
-    });
+    publishForm.setFieldsValue({ expiresInDays: undefined });
     setPublishOpen(true);
   };
-
-  const publishRequireAuth = Form.useWatch('requireAuth', publishForm);
-
-  const {
-    data: publishReadiness,
-    isError: publishReadinessError,
-    isFetching: publishReadinessLoading,
-  } = useQuery({
-    queryKey: queryKeys.dashboardPublishReadiness(
-      publishDashboardId ?? '',
-      publishRequireAuth,
-    ),
-    queryFn: () => fetchPublishReadiness(publishDashboardId!, publishRequireAuth),
-    enabled: publishOpen && !!publishDashboardId && publishRequireAuth === false,
-  });
-
-  const anonymousPublishIssues = publishRequireAuth === false
-    ? (publishReadiness?.issues ?? [])
-    : [];
 
   const publishMutation = useMutation({
     mutationFn: ({ id, body }: { id: string; body?: PublishRequest }) =>
       publishMode === 'rotate' ? rotatePublishToken(id, body) : publishDashboard(id, body),
-    onSuccess: (res) => {
+    onSuccess: (res, { id }) => {
       message.success(publishMode === 'rotate' ? '公开链接已轮换' : '已发布');
       setPublishOpen(false);
       invalidateDashboardListQueries(queryClient);
+      invalidateDashboardQueries(queryClient, res.dashboardId ?? id);
+      if (res.publishToken) {
+        invalidatePublicDashboardQueries(queryClient, res.publishToken);
+      }
+      if (publishMode === 'rotate') {
+        invalidateAllPublicDashboardQueries(queryClient);
+      }
       if (res.publishToken) {
         const url = `${window.location.origin}/public/dashboard/${res.publishToken}`;
         const expiry = res.publishTokenExpiresAt
@@ -119,9 +119,11 @@ export default function DashboardListPage() {
 
   const unpublishMutation = useMutation({
     mutationFn: unpublishDashboard,
-    onSuccess: () => {
+    onSuccess: (_res, dashboardId) => {
       message.success('已取消发布，公开链接已失效');
       invalidateDashboardListQueries(queryClient);
+      invalidateDashboardQueries(queryClient, dashboardId);
+      invalidateAllPublicDashboardQueries(queryClient);
     },
     onError: (e: unknown) => message.error(axiosErrorMessage(e)),
   });
@@ -237,6 +239,20 @@ export default function DashboardListPage() {
                   <>
                     {row.published ? (
                       <>
+                        {row.publishUrl ? (
+                          <Button
+                            type="text"
+                            size="small"
+                            data-testid={`dashboard-copy-link-${row.id}`}
+                            onClick={() => void copyPublishUrl(row.publishUrl)}
+                          >
+                            复制链接
+                          </Button>
+                        ) : (
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            链接仅在发布/轮换时展示
+                          </Typography.Text>
+                        )}
                         <Button
                           type="text"
                           size="small"
@@ -245,15 +261,19 @@ export default function DashboardListPage() {
                         >
                           轮换链接
                         </Button>
-                        <Button
-                          type="text"
-                          size="small"
-                          danger
-                          loading={unpublishMutation.isPending}
-                          onClick={() => unpublishMutation.mutate(row.id)}
+                        <Popconfirm
+                          title="取消发布后公开链接将立即失效，确认？"
+                          onConfirm={() => unpublishMutation.mutate(row.id)}
                         >
-                          取消发布
-                        </Button>
+                          <Button
+                            type="text"
+                            size="small"
+                            danger
+                            loading={unpublishMutation.isPending}
+                          >
+                            取消发布
+                          </Button>
+                        </Popconfirm>
                       </>
                     ) : (
                       <Button
@@ -374,17 +394,9 @@ export default function DashboardListPage() {
       <Modal
         title={publishMode === 'rotate' ? '轮换公开链接' : '发布仪表盘'}
         open={publishOpen && !!publishTarget?.canResourceManage}
-        onCancel={() => {
-          setPublishOpen(false);
-          setPublishDashboardId(null);
-        }}
+        onCancel={() => setPublishOpen(false)}
         onOk={() => publishForm.submit()}
-        okButtonProps={{
-          'data-testid': 'dashboard-publish-ok',
-          disabled:
-            anonymousPublishIssues.length > 0
-            || (publishRequireAuth === false && publishReadinessLoading),
-        }}
+        okButtonProps={{ 'data-testid': 'dashboard-publish-ok' }}
         confirmLoading={publishMutation.isPending}
         destroyOnHidden
       >
@@ -393,16 +405,7 @@ export default function DashboardListPage() {
           layout="vertical"
           onFinish={(values) => {
             if (!publishTarget) return;
-            const requireAuth = values.requireAuth ?? true;
-            if (!requireAuth && anonymousPublishIssues.length) {
-              message.error(
-                `无法匿名发布：${formatPublishReadinessIssues(anonymousPublishIssues)}`,
-              );
-              return;
-            }
-            const body: PublishRequest = {
-              requireAuth,
-            };
+            const body: PublishRequest = {};
             if (values.expiresInDays != null && values.expiresInDays > 0) {
               body.expiresInDays = values.expiresInDays;
             }
@@ -412,38 +415,8 @@ export default function DashboardListPage() {
           <Typography.Paragraph type="secondary">
             {publishMode === 'rotate'
               ? '将生成新的 publishToken，旧链接立即失效。不填有效天数则保持原过期策略。'
-              : '发布后可通过公开链接访问。不填有效天数表示链接永不过期。'}
+              : '发布后生成专属链接；访客须登录，持链接即可查看该仪表盘。不填有效天数表示链接永不过期。'}
           </Typography.Paragraph>
-          <Form.Item
-            name="requireAuth"
-            label="访问方式"
-            valuePropName="checked"
-            tooltip="关闭=匿名只读（图表类型须为聚合类且数据集须勾选 publish_safe；表格/透视表不支持）；开启=访客须登录且受行级权限约束。"
-          >
-            <Switch
-              data-testid="dashboard-publish-require-auth"
-              checkedChildren="需登录"
-              unCheckedChildren="匿名公开"
-            />
-          </Form.Item>
-          {publishReadinessError && publishRequireAuth === false && (
-            <Alert
-              type="error"
-              showIcon
-              style={{ marginBottom: 16 }}
-              message="无法校验发布条件"
-              description={axiosErrorMessage(publishReadinessError)}
-            />
-          )}
-          {anonymousPublishIssues.length > 0 && (
-            <Alert
-              type="warning"
-              showIcon
-              style={{ marginBottom: 16 }}
-              message="匿名公开校验未通过"
-              description={formatPublishReadinessIssues(anonymousPublishIssues)}
-            />
-          )}
           <Form.Item name="expiresInDays" label="有效天数（可选）">
             <InputNumber min={1} max={3650} placeholder="留空 = 永不过期" style={{ width: '100%' }} />
           </Form.Item>

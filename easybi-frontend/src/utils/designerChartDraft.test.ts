@@ -73,7 +73,12 @@ describe('applyDesignerQueryScope', () => {
           widgetId: c.widgetId,
         })),
       },
-      { widgets: [] },
+      {
+        widgets: [
+          { id: 'w-ok', type: 'chart', refId: 'ok', x: 0, y: 0, w: 6, h: 4 },
+          { id: 'w-bad', type: 'chart', refId: 'bad', x: 6, y: 0, w: 6, h: 4 },
+        ],
+      },
       charts,
       {},
     );

@@ -5,6 +5,7 @@ import {
   isFreePositionMode,
 } from './layoutFree';
 import { findWidgetScope, type WidgetCanvasScope } from './widgetLayoutScope';
+import { findTabWidgetInLayout } from './tabLayoutUtils';
 
 /** 自由布局垂直对齐参考高度（设计视口，非全画布滚动高度） */
 export const DEFAULT_FREE_DESIGN_VIEWPORT_HEIGHT = 600;
@@ -53,7 +54,7 @@ export function resolveAlignCanvasBounds(
   const pad = FREE_CANVAS_PADDING;
 
   if (scope.kind === 'tab' && scope.tabWidgetId) {
-    const tab = layout.widgets.find((w) => w.id === scope.tabWidgetId && w.type === 'tab');
+    const tab = findTabWidgetInLayout(layout, scope.tabWidgetId);
     if (tab && isFreePositionMode(layout) && tab.free) {
       return {
         width: Math.max(280, tab.free.width - pad * 2),

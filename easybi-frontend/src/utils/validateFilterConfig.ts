@@ -38,6 +38,13 @@ export function validateFilterConfig(config: FilterConfig): FilterConfigIssue[] 
     issues.push({ field: 'treeParentField', message: '树形父级字段不能与绑定字段相同' });
   }
 
+  if (filterType === 'numberRange' || filterType === 'slider') {
+    issues.push({
+      field: 'filterType',
+      message: 'filterType numberRange/slider 已废弃，请使用 range 并设置 rangeVariant',
+    });
+  }
+
   return issues;
 }
 

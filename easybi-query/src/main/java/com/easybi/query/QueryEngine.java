@@ -8,7 +8,9 @@ import com.easybi.metadata.adapter.model.QueryResult;
 import com.easybi.metadata.adapter.pool.ConnectionPoolManager;
 import com.easybi.metadata.adapter.pool.PooledConnection;
 import com.easybi.query.cache.CacheKeyGenerator;
+import com.easybi.query.cache.NoOpQueryCacheCoherency;
 import com.easybi.query.cache.QueryCache;
+import com.easybi.query.cache.QueryCacheCoherency;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -20,7 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * 图表查询引擎管道（architecture §6，Phase 1 无行级权限）。
+ * 图表查询引擎管道（含行级权限与 L2 缓存）。
  */
 public class QueryEngine {
 
@@ -33,6 +35,7 @@ public class QueryEngine {
     private final AdapterFactory adapterFactory;
     private final ConnectionPoolManager poolManager;
     private final QueryCache queryCache;
+    private final QueryCacheCoherency cacheCoherency;
     private final ObjectMapper objectMapper;
 
     public QueryEngine(BaseSqlResolver baseSqlResolver,
@@ -43,6 +46,19 @@ public class QueryEngine {
                        ConnectionPoolManager poolManager,
                        QueryCache queryCache,
                        ObjectMapper objectMapper) {
+        this(baseSqlResolver, sqlBuilder, dialectResolver, permissionGuard,
+                adapterFactory, poolManager, queryCache, NoOpQueryCacheCoherency.INSTANCE, objectMapper);
+    }
+
+    public QueryEngine(BaseSqlResolver baseSqlResolver,
+                       ChartSQLBuilder sqlBuilder,
+                       SQLDialectResolver dialectResolver,
+                       PermissionGuard permissionGuard,
+                       AdapterFactory adapterFactory,
+                       ConnectionPoolManager poolManager,
+                       QueryCache queryCache,
+                       QueryCacheCoherency cacheCoherency,
+                       ObjectMapper objectMapper) {
         this.baseSqlResolver = baseSqlResolver;
         this.sqlBuilder = sqlBuilder;
         this.dialectResolver = dialectResolver;
@@ -50,6 +66,7 @@ public class QueryEngine {
         this.adapterFactory = adapterFactory;
         this.poolManager = poolManager;
         this.queryCache = queryCache;
+        this.cacheCoherency = cacheCoherency != null ? cacheCoherency : NoOpQueryCacheCoherency.INSTANCE;
         this.objectMapper = objectMapper;
     }
 
@@ -105,8 +122,12 @@ public class QueryEngine {
                                               Integer datasetRowLimit) {
         String scopeHash = RowLevelSqlBuilder.hashScope(dataScope, objectMapper);
         String baseSqlHash = CacheKeyGenerator.hashBaseSql(baseSql);
+        int effectiveRowLimit = datasetRowLimit != null && datasetRowLimit > 0
+                ? datasetRowLimit
+                : ChartSQLBuilder.DEFAULT_CHART_ROW_LIMIT;
         String cacheKey = CacheKeyGenerator.generate(
-                request, userId, scopeHash, baseSqlHash, objectMapper);
+                request, userId, scopeHash, baseSqlHash, skipRowLevel, effectiveRowLimit, objectMapper);
+        QueryCacheCoherency.Snapshot coherencySnapshot = cacheCoherency.capture(request.datasetId(), userId);
         Optional<ChartQueryResult> cached = queryCache.get(cacheKey, ChartQueryResult.class);
         if (cached.isPresent()) {
             ChartQueryResult hit = cached.get();
@@ -126,9 +147,6 @@ public class QueryEngine {
                 dataScope, allowedFieldNames, skipRowLevel);
 
         var sqlDialect = connectionConfig.effectiveSqlDialect();
-        int effectiveRowLimit = datasetRowLimit != null && datasetRowLimit > 0
-                ? datasetRowLimit
-                : ChartSQLBuilder.DEFAULT_CHART_ROW_LIMIT;
         int probeRowLimit = effectiveRowLimit + 1;
         String sql = sqlBuilder.build(baseSql, request.chartConfig(), request.chartType(),
                 allowedFieldNames, rowLevel, sqlDialect, probeRowLimit);
@@ -136,7 +154,7 @@ public class QueryEngine {
         if (datasetRowLimit != null && datasetRowLimit > 0) {
             sql = SqlDialectSupport.enforceMaxRowLimit(sql, sqlDialect, probeRowLimit);
         }
-        SQLInjectionGuard.validate(sql);
+        SqlExecutionGuard.validateForExecution(sql);
 
         long start = System.currentTimeMillis();
         QueryResult raw;
@@ -164,8 +182,11 @@ public class QueryEngine {
                 request.chartId(), raw.columns(), rows, elapsed, false, sql,
                 effectiveRowLimit, truncated);
 
-        if (cacheTtl > 0) {
+        if (cacheTtl > 0
+                && cacheCoherency.stillValid(coherencySnapshot, request.datasetId(), userId)) {
             queryCache.put(cacheKey, result, cacheTtl);
+        } else if (cacheTtl > 0) {
+            log.info("Query cache put skipped (generation changed): {}", cacheKey);
         }
         log.info("Query executed in {}ms, cacheKey={}", elapsed, cacheKey);
         return result;

@@ -215,6 +215,7 @@ export default function DesignerConfigPanel({
           widgetId={widget.id}
           chart={chart}
           linkageOutput={widget.linkageOutput}
+          linkageScope={widget.linkageScope}
           canEdit={canEdit}
         />
       )}

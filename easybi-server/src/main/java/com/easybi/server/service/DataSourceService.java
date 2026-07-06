@@ -10,12 +10,15 @@ import com.easybi.server.cache.MetadataCacheService;
 import com.easybi.server.dto.DataSourceRequest;
 import com.easybi.server.dto.DataSourceResponse;
 import com.easybi.server.entity.BiDataSource;
+import com.easybi.server.entity.BiDataset;
 import com.easybi.server.mapper.BiDataSourceMapper;
+import com.easybi.server.mapper.BiDatasetMapper;
 import com.easybi.server.config.TransactionPoolRefresh;
 import com.easybi.server.audit.Audited;
 import com.easybi.server.security.EasyBiUserDetails;
 import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.UserContextService;
+import com.easybi.server.service.query.QueryCacheInvalidator;
 import com.easybi.server.service.query.QueryConcurrencyLimiter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -34,6 +37,7 @@ import java.util.UUID;
 public class DataSourceService {
 
     private final BiDataSourceMapper mapper;
+    private final BiDatasetMapper datasetMapper;
     private final AdapterFactory adapterFactory;
     private final ConnectionPoolManager poolManager;
     private final DataSourceConfigHelper configHelper;
@@ -42,8 +46,10 @@ public class DataSourceService {
     private final UserContextService userContextService;
     private final ResourceAccessService resourceAccessService;
     private final QueryConcurrencyLimiter queryConcurrencyLimiter;
+    private final QueryCacheInvalidator queryCacheInvalidator;
 
     public DataSourceService(BiDataSourceMapper mapper,
+                             BiDatasetMapper datasetMapper,
                              AdapterFactory adapterFactory,
                              ConnectionPoolManager poolManager,
                              DataSourceConfigHelper configHelper,
@@ -51,8 +57,10 @@ public class DataSourceService {
                              MetadataCacheService metadataCache,
                              UserContextService userContextService,
                              ResourceAccessService resourceAccessService,
-                             QueryConcurrencyLimiter queryConcurrencyLimiter) {
+                             QueryConcurrencyLimiter queryConcurrencyLimiter,
+                             QueryCacheInvalidator queryCacheInvalidator) {
         this.mapper = mapper;
+        this.datasetMapper = datasetMapper;
         this.adapterFactory = adapterFactory;
         this.poolManager = poolManager;
         this.configHelper = configHelper;
@@ -61,6 +69,7 @@ public class DataSourceService {
         this.userContextService = userContextService;
         this.resourceAccessService = resourceAccessService;
         this.queryConcurrencyLimiter = queryConcurrencyLimiter;
+        this.queryCacheInvalidator = queryCacheInvalidator;
     }
 
     public List<DataSourceResponse> list() {
@@ -113,6 +122,7 @@ public class DataSourceService {
         entity.setUpdatedAt(LocalDateTime.now());
         mapper.updateById(entity);
         metadataCache.evictDataSource(id);
+        evictQueryCacheForSource(id);
         ConnectionConfig poolConfig = connectionConfig(entity);
         PoolSettings pool = parsePool(entity.getPoolConfig());
         TransactionPoolRefresh.afterCommit(() -> {
@@ -131,6 +141,7 @@ public class DataSourceService {
         entity.setStatus("deleted");
         mapper.updateById(entity);
         metadataCache.evictDataSource(id);
+        evictQueryCacheForSource(id);
         TransactionPoolRefresh.afterCommit(() -> poolManager.evictPool(id));
     }
 
@@ -176,6 +187,16 @@ public class DataSourceService {
         String key = id + ":columns:" + schema + ":" + table;
         return metadataCache.get(key, () -> adapterFactory.getAdapter(entity.getSourceType())
                 .fetchColumns(connectionConfig(entity), schema, table));
+    }
+
+    private void evictQueryCacheForSource(String sourceId) {
+        List<String> datasetIds = datasetMapper.selectList(
+                        new LambdaQueryWrapper<BiDataset>().eq(BiDataset::getSourceId, sourceId))
+                .stream()
+                .map(BiDataset::getId)
+                .filter(id -> id != null && !id.isBlank())
+                .toList();
+        queryCacheInvalidator.evictAfterDataSourceMutation(datasetIds);
     }
 
     private BiDataSource requireActive(String id) {

@@ -837,12 +837,7 @@ export function ensureLayoutFreeWidgets(
   const mapWidgets = (widgets: DashboardWidget[]) =>
     widgets.map((w) => ensureWidgetFree(w, layout, canvasWidth));
 
-  const widgets = mapWidgets(layout.widgets ?? []);
-  const mobileWidgets = layout.mobile?.widgets
-    ? mapWidgets(layout.mobile.widgets)
-    : layout.mobile?.widgets;
-
-  const widgetsWithTabs = widgets.map((w) => {
+  function mapTabWithNested(w: DashboardWidget): DashboardWidget {
     if (w.type !== 'tab' || !w.config) return w;
     const cfg = w.config as { tabs?: { key: string; label: string; widgets?: DashboardWidget[] }[] };
     return {
@@ -851,15 +846,20 @@ export function ensureLayoutFreeWidgets(
         ...cfg,
         tabs: (cfg.tabs ?? []).map((tab) => ({
           ...tab,
-          widgets: tab.widgets ? mapWidgets(tab.widgets) : tab.widgets,
+          widgets: tab.widgets ? mapWidgets(tab.widgets).map(mapTabWithNested) : tab.widgets,
         })),
       },
     };
-  });
+  }
+
+  const widgets = mapWidgets(layout.widgets ?? []).map(mapTabWithNested);
+  const mobileWidgets = layout.mobile?.widgets
+    ? mapWidgets(layout.mobile.widgets).map(mapTabWithNested)
+    : layout.mobile?.widgets;
 
   return {
     ...layout,
-    widgets: widgetsWithTabs,
+    widgets,
     mobile: mobileWidgets
       ? { ...layout.mobile, widgets: mobileWidgets }
       : layout.mobile,
@@ -986,16 +986,23 @@ export function validateFreeLayoutGeometry(
       }
     }
   };
-  check(layout.widgets ?? [], '');
-  for (const w of layout.widgets ?? []) {
-    if (w.type !== 'tab' || !w.config) continue;
-    const cfg = w.config as { tabs?: { label: string; widgets?: DashboardWidget[] }[] };
-    for (const tab of cfg.tabs ?? []) {
-      if (tab.widgets?.length) check(tab.widgets, `Tab「${tab.label}」内`);
+  const checkTabsDeep = (widgets: DashboardWidget[], scopePrefix: string) => {
+    for (const w of widgets) {
+      if (w.type !== 'tab' || !w.config) continue;
+      const cfg = w.config as { tabs?: { label: string; widgets?: DashboardWidget[] }[] };
+      for (const tab of cfg.tabs ?? []) {
+        if (!tab.widgets?.length) continue;
+        const scope = `${scopePrefix}Tab「${tab.label}」内`;
+        check(tab.widgets, scope);
+        checkTabsDeep(tab.widgets, scope);
+      }
     }
-  }
+  };
+  check(layout.widgets ?? [], '');
+  checkTabsDeep(layout.widgets ?? [], '');
   if (layout.mobile?.widgets?.length) {
     check(layout.mobile.widgets, '移动端');
+    checkTabsDeep(layout.mobile.widgets, '移动端');
   }
   return issues;
 }

@@ -8,6 +8,7 @@ import com.easybi.server.service.PublishedDashboardAccess;
 import com.easybi.server.service.RequestRateLimiter;
 import com.easybi.server.service.query.PublishedDashboardQueryService;
 import com.easybi.server.security.ClientIpResolver;
+import com.easybi.server.security.PublishedDashboardRequestContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
@@ -42,11 +43,7 @@ public class PublicQueryController {
         requestRateLimiter.checkPublicQueryAllowed(clientKey);
         String clientIp = clientIpResolver.resolve(httpRequest);
         BiDashboard dashboard = publishedDashboardAccess.requireByPublishToken(publishToken, clientIp);
-        publishedDashboardQueryService.requirePublishedQueryAuth(dashboard);
-        return R.ok(publishedDashboardQueryService.queryPublishedDashboard(
-                dashboard,
-                body != null ? body.widgetIds() : null,
-                body != null ? body.runtimeFilters() : null,
-                body != null ? body.chartFilters() : null));
+        PublishedDashboardRequestContext.bind(httpRequest, dashboard.getId());
+        return R.ok(publishedDashboardQueryService.queryPublishedDashboard(dashboard, body));
     }
 }

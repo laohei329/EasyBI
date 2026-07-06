@@ -1,4 +1,4 @@
--- Flyway V1：元库 DDL + RBAC 种子 + 演示数据（原 V1～V5 合并；bi_query_log 含 row_limit/truncated）
+-- Flyway V1：元库 DDL + RBAC 种子 + 演示数据（含 uk_dashboard_version、publish_token SHA-256 迁移、bi_query_log row_limit/truncated）
 -- 含：业务表 + bi_audit_log + bi_refresh_token + publish_token_expires_at + KPI 同环比演示订单
 
 CREATE TABLE bi_data_source (
@@ -27,7 +27,6 @@ CREATE TABLE bi_dataset (
     row_limit       INT DEFAULT 10000,
     schema_snapshot JSON,
     schema_stale    TINYINT(1) DEFAULT 0,
-    publish_safe    TINYINT(1) DEFAULT 0,
     description     TEXT,
     created_by      VARCHAR(36),
     created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -78,7 +77,6 @@ CREATE TABLE bi_dashboard (
     is_published    TINYINT(1) DEFAULT 0,
     publish_token   VARCHAR(64),
     publish_token_expires_at DATETIME NULL COMMENT '公开链接过期，NULL=永不过期',
-    publish_config  JSON,
     publish_url     VARCHAR(500),
     permission_type VARCHAR(20) DEFAULT 'private',
     version         INT DEFAULT 1,
@@ -158,6 +156,8 @@ CREATE TABLE bi_dashboard_version (
     created_at      DATETIME DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_dashboard_version FOREIGN KEY (dashboard_id) REFERENCES bi_dashboard(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE UNIQUE INDEX uk_dashboard_version ON bi_dashboard_version (dashboard_id, version);
 
 CREATE TABLE bi_query_log (
     id              VARCHAR(36) PRIMARY KEY,
@@ -274,11 +274,11 @@ VALUES (
     'active', 'user-admin'
 );
 
-INSERT INTO bi_dataset (id, name, source_id, dataset_type, query_config, cache_ttl, description, publish_safe, created_by)
+INSERT INTO bi_dataset (id, name, source_id, dataset_type, query_config, cache_ttl, description, created_by)
 VALUES (
     'dataset-orders', '销售订单', 'ds-demo-mysql', 'table',
     '{"schema":"easybi","table":"demo_orders"}',
-    300, '演示订单明细表', 1, 'user-admin'
+    300, '演示订单明细表', 'user-admin'
 );
 
 INSERT INTO bi_dataset_field (id, dataset_id, field_name, display_name, data_type, field_role, sort_order, visible) VALUES
@@ -296,7 +296,7 @@ INSERT INTO bi_dataset_field (
     1, '[amount] * [quantity]', 10, 1
 );
 
-INSERT INTO bi_dashboard (id, name, description, layout_config, theme_config, version, is_published, publish_token, publish_config, publish_url, created_by)
+INSERT INTO bi_dashboard (id, name, description, layout_config, theme_config, version, is_published, publish_token, publish_url, created_by)
 VALUES (
     'dashboard-sales', '销售概览', '演示仪表盘（整合终态）',
     '{
@@ -316,7 +316,7 @@ VALUES (
   ]
 }',
     '{"primaryColor":"#1677ff"}',
-    1, 0, NULL, NULL, NULL, 'user-admin'
+    1, 0, NULL, NULL, 'user-admin'
 );
 
 INSERT INTO bi_chart (id, dashboard_id, widget_id, dataset_id, chart_type, title, config) VALUES
@@ -374,3 +374,10 @@ INSERT INTO demo_orders (order_date, region, product, amount, quantity) VALUES
     -- 去年（年粒度同比上期）
     (DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 YEAR), '%Y-04-20'), '华西', '演示-产品A', 4500.00, 3),
     (DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 1 YEAR), '%Y-08-05'), '华南', '演示-产品D', 6100.00, 4);
+
+-- publish_token 存储 SHA-256 hex（64 字符）；幂等迁移遗留明文 32 hex（新库种子为 NULL 则无影响）
+UPDATE bi_dashboard
+SET publish_token = LOWER(SHA2(publish_token, 256))
+WHERE publish_token IS NOT NULL
+  AND CHAR_LENGTH(publish_token) = 32
+  AND publish_token REGEXP '^[a-fA-F0-9]{32}$';

@@ -37,11 +37,11 @@ cd easybi-frontend; npm run dev
 
 | 页面 | 路由 | 操作 |
 |------|------|------|
-| 数据集 | `/datasets` | 新建/编辑；可勾选 **publish_safe**（匿名公开白名单）；资源「授权」 |
-| 仪表盘列表 | `/dashboards` | 新建、发布（**需登录/匿名**、有效天数）、回收站恢复/彻底删除 |
+| 数据集 | `/datasets` | 新建/编辑；资源「授权」 |
+| 仪表盘列表 | `/dashboards` | 新建、发布（有效天数）、回收站恢复/彻底删除 |
 | 仪表盘设计器 | `/dashboards/:id/design` | 拖拽布局、图表/筛选、联动、版本、Excel 导出 |
 | 仪表盘查看 | `/dashboards/:id` | 查看已发布/草稿（按 ACL）；`X-Cache-Hit` 可查缓存 |
-| 公开页 | `/public/dashboard/:publishToken` | 无需登录（`requireAuth=false` 且数据集已 publish_safe） |
+| 公开页 | `/public/dashboard/:publishToken` | 需登录；持有效链接即可查看该盘 layout、查数与筛选 field-values |
 | 审计 | `/admin/audit` | 操作/查询审计（admin 角色 `audit:view`） |
 | 用户/角色 | `/admin/users` · `/admin/roles` | 全局 `user:manage` / `role:manage` |
 
@@ -54,6 +54,16 @@ cd easybi-frontend; npm run dev
 ```powershell
 .\scripts\acceptance-integration.ps1
 ```
+
+覆盖项（节选）：
+
+| 步骤 | 说明 |
+|------|------|
+| I0–I5 | 健康检查、代理、设计器、仪表盘加载/查数/筛选/preview |
+| I6–I7 | 公开链接 metadata/query **未登录返回 401** |
+| I8–I9 | 公开链接 query/metadata **带 JWT 成功**（token 来自已发布盘或现场 publish） |
+
+dev 下演示盘 `dashboard-sales` 可由 `DevDemoDashboardPublishBootstrap` 自动发布；验收脚本会读取 `publishToken` 或现场调用 publish。
 
 ## 5. CI 本地复现
 
@@ -83,8 +93,8 @@ METADATA_JDBC_PASSWORD=your-password bash scripts/ci-prod-stack-smoke.sh
 
 ## 7. 已知限制
 
-- 无用户/角色 CRUD 页面（ACL 主体来自 `GET /permissions/subjects`；dev 下 `DevSeedUserBootstrap` 提供 admin/viewer）
+- 用户/角色管理页：`/admin/users`（`user:manage`）、`/admin/roles`（`role:manage`）；dev 下另有 `DevSeedUserBootstrap` 演示账号
 - 无调度订阅、PDF 全页导出、即席 SQL 工作台
-- 匿名公开仅允许 `publish_safe` 数据集 + 受限图表类型（见 architecture §10.6）
+- 公开链接访问须登录；持有效 `publishToken` 即可查看对应仪表盘（无需单独仪表盘 ACL，仍受 deny 规则约束）
 - 演示表在元库 `easybi.demo_orders`；`application-dev.yml` 账号须能访问该库
 - `sql_query` 数据集校验为黑名单，生产环境需加强

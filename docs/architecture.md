@@ -1,7 +1,7 @@
 # EasyBI - 企业级敏捷BI报表系统架构设计文档
 
-> **版本**: v1.7  
-> **日期**: 2026-06-05  
+> **版本**: v1.9  
+> **日期**: 2026-07-04  
 > **技术栈**: Spring Boot 3.x + React 18 + ECharts 5.x + @antv/s2 + **MySQL 8** + Redis 7
 
 ---
@@ -30,6 +30,8 @@
 20. [v1.6 元数据库 MySQL 变更](#二十v16-元数据库-mysql-变更)
 21. [v1.7 服务分层与 core 去 Spring 化](#二十一v17-服务分层与-core-去-spring-化)
 22. [v1.7 演进：Maven 子模块与 WebSocket 多实例](#二十二v17-演进maven-子模块与-websocket-多实例)
+23. [v1.8 安全、缓存与公开 API 一致性](#二十三v18-安全缓存与公开-api-一致性)
+24. [v1.9 权限进门、缓存 generation 与 JTI](#二十四v19-权限进门缓存-generation-与-jti)
 
 **实施文档**：[开发规范](./development-standards.md) · [开发计划](./development-plan.md)
 
@@ -271,7 +273,7 @@ public class ConnectionPoolManager {
        │
        │ layout_config.widgets[] 包含:
        │   chart / filter / text / image / divider / tab
-       │   + linkageInput / linkageOutput (持久化)
+       │   + linkageOutput / linkageScope (持久化)
        │
        │ 局部筛选器 → bi_chart.config.filters
        │ 全局筛选器 → layout widget (type=filter) + target_fields
@@ -288,7 +290,7 @@ public class ConnectionPoolManager {
 | 数据 | 唯一真相源 | 说明 |
 |------|------------|------|
 | Widget 布局 `{x,y,w,h}` | `bi_dashboard.layout_config.widgets[]` | 含所有 Widget 类型 |
-| 联动规则 | `layout_config.widgets[].linkageInput/Output` | 不在 ChartConfig 中 |
+| 联动规则 | `layout_config.widgets[].linkageOutput` + `linkageScope` | 不在 ChartConfig 中；运行时仅读 linkageOutput |
 | 图表业务配置 | `bi_chart.config` | 维度/度量/样式/局部筛选 |
 | 图表类型 | `bi_chart.chart_type` | 权威字段；`config.chartType` 保存时须同步 |
 | 全局筛选器控件 | `layout_config` 中 `type=filter` 的 Widget | 不再使用独立 Filter 表 |
@@ -329,7 +331,6 @@ CREATE TABLE bi_dataset (
     row_limit       INT DEFAULT 10000,
     schema_snapshot JSON,
     schema_stale    BOOLEAN DEFAULT FALSE,
-    publish_safe    BOOLEAN DEFAULT FALSE,  -- requireAuth=false 公开盘图表数据集须为 true
     description     TEXT,
     created_by      VARCHAR(36),
     created_at      TIMESTAMP DEFAULT NOW(),
@@ -389,7 +390,6 @@ CREATE TABLE bi_dashboard (
     is_published    BOOLEAN DEFAULT FALSE,
     publish_token   VARCHAR(64),
     publish_token_expires_at DATETIME,     -- NULL=永不过期
-    publish_config  JSON,                  -- {"requireAuth": false} 见 10.6
     publish_url     VARCHAR(500),
     permission_type VARCHAR(20) DEFAULT 'private',
     version         INT DEFAULT 1,
@@ -697,8 +697,8 @@ interface DashboardWidget {
   w: number; h: number;
   minW?: number; minH?: number;
   config?: FilterConfig | TextConfig;  // chart 类 Widget 的业务配置在 bi_chart.config
-  linkageInput?: LinkageRule[];
   linkageOutput?: LinkageRule[];
+  linkageScope?: 'all' | 'explicit';
 }
 
 interface LinkageRule {
@@ -856,11 +856,14 @@ interface DesignerHistory {
 | **L2 服务端** | Redis | ChartQueryResult 序列化 | dataset.cache_ttl |
 | **L3 本地** | Caffeine | 元数据/字段列表/schema_snapshot | 5min |
 
-**Cache Key 组成：**
+**Cache Key 组成（`CacheKeyGenerator.generate`）：**
 
 ```
-easybi:query:{datasetId}:{chartConfigHash}:{filterHash}:{userDataScopeHash}
+easybi:query:u:{userId}:ds:{datasetId}:{sha256Hex32}
 ```
+
+- Hash 载荷含：`userId`、`skipRowLevel`、`dataScopeHash`、`baseSqlHash`、`datasetId`、`chartType`、`chartConfig` JSON
+- Redis 侧维护双索引 Set：`easybi:query:index:u:{userId}`、`easybi:query:index:ds:{datasetId}`；按前缀失效时 SREM 对侧索引，索引丢失时 fallback 为 `SCAN easybi:query:u:*:ds:{datasetId}:*`
 
 > V1 无 `tenantId` 维度；Phase 4+ 多租户可在 Key 前追加 `{tenantId}:`（见 §1.3）。
 
@@ -889,6 +892,7 @@ public class QueryEngine {
     private final AdapterFactory adapterFactory;
     private final ConnectionPoolManager poolManager;
     private final QueryCache queryCache;   // server: RedisQueryCache / NoOpQueryCache
+    private final QueryCacheCoherency cacheCoherency;  // server: QueryCacheCoherencyService / NoOp
     private final ObjectMapper objectMapper;
     
     /**
@@ -899,13 +903,16 @@ public class QueryEngine {
         // 1. 生成缓存 Key (含 tenantId + dataScopeHash)
         String cacheKey = CacheKeyGenerator.generate(request, SecurityUtils.currentUser());
         
-        // 2. 尝试从 L2 缓存读取
+        // 2. 捕获 generation（evict 与 in-flight put 竞态防护）
+        QueryCacheCoherency.Snapshot gen = cacheCoherency.capture(request.datasetId(), userId);
+        
+        // 3. 尝试从 L2 缓存读取
         Optional<ChartQueryResult> cached = queryCache.get(cacheKey, ChartQueryResult.class);
         if (cached.isPresent()) {
             return cached.get(); // cacheHit 标记见 ChartQueryResult.success
         }
         
-        // 3. 加载数据集定义
+        // 4. 加载数据集定义
         DatasetEntity dataset = loadDataset(request.getDatasetId());
         DataSourceEntity ds = dataset.getDataSource();
         DataSourceAdapter adapter = adapterFactory.getAdapter(ds.getSourceType());
@@ -925,7 +932,7 @@ public class QueryEngine {
         sql = dialectResolver.resolve(sql, ds.getSourceType());
         
         // 8. SQL 安全校验
-        SQLInjectionGuard.validate(sql, dataset.getSchemaSnapshot());
+        SqlExecutionGuard.validateForExecution(sql);
         
         // 9. 执行查询 (ConnectionPoolManager 借连接 + 30s 超时)
         long startTime = System.currentTimeMillis();
@@ -941,9 +948,10 @@ public class QueryEngine {
             rawResult, request.getChartConfig());
         result.setQueryTimeMs(elapsed);
         
-        // 11. 写入 L2 缓存
+        // 11. 写入 L2 缓存（generation 未变才 put，见 §6.7）
         Integer ttl = dataset.getCacheTtl();
-        if (ttl != null && ttl > 0) {
+        if (ttl != null && ttl > 0
+                && cacheCoherency.stillValid(gen, request.datasetId(), userId)) {
             queryCache.put(cacheKey, result, ttl);
         }
         
@@ -1086,12 +1094,42 @@ public class QueryConcurrencyLimiter {
 
 ### 6.7 缓存失效补充
 
-| 触发事件 | 失效策略 |
-|----------|----------|
-| 用户 `data_scope` 变更 | 删除 `easybi:query:*:{userId}*` 或按 `userDataScopeHash` 前缀删 |
-| 角色/ACL 变更 | 删除该用户/角色相关的查询缓存 |
-| dataset `cache_ttl` 设为 0 | 跳写 L2，仅 L1 |
-| 数据源 `evictPool` | 同步删除该 `source_id` 下所有 Cache Key |
+由 `QueryCacheInvalidator` + `RedisQueryCache.evictByPrefix` 执行（dev 无 Redis 时为 `NoOpQueryCache` 空操作）：
+
+| 触发事件 | 失效策略 | 调用方 |
+|----------|----------|--------|
+| 用户 `data_scope` / 角色变更 | `evictByUser(userId)` → 前缀 `easybi:query:u:{userId}:` | 用户/角色 Service |
+| 资源 ACL 变更 | 受影响用户的 `evictByUser` | `ResourceAccessService` |
+| 数据集变更 | `evictDataset(datasetId)` → 索引前缀 `easybi:query:ds:{datasetId}:` + SCAN fallback | `DatasetService` |
+| 数据源 update/delete | `evictAfterDataSourceMutation(datasetIds)`：按关联 dataset 失效 + 全局 `easybi:query:` sweep | `DataSourceService` |
+| 仪表盘 save / layout patch / rollback / delete | `evictAfterDashboardMutation`：涉及 chart 的 dataset 失效 + 全局 sweep（**含无 chart 的删除**） | `DashboardCrudService` 等 |
+| dataset `cache_ttl` 设为 0 | 跳写 L2，仅 L1 | `QueryEngine` |
+| 连接池 `evictPool` | 仅回收 Hikari 连接，**不**单独删 query cache（数据源变更已联动 evict） | `ConnectionPoolManager` |
+
+**Generation 一致性（`QueryCacheCoherency`，2026-07）：**
+
+evict 与 in-flight 查询存在竞态：线程 A cache miss 执行 SQL 期间，线程 B 触发 `QueryCacheInvalidator` 删 key，A 完成后仍可能 `put` 过期结果。对策：
+
+1. `QueryEngine.executeResolvedBase` 查询前 `capture(datasetId, userId)` 记录 global / dataset / user 三代计数；
+2. `QueryCacheInvalidator` 在 `evictByPrefix` 前 `bumpGlobal` / `bumpDataset` / `bumpUser`；
+3. put 前 `stillValid(snapshot, ...)`，generation 已变则**跳过 put**（结果仍返回给当前请求）。
+
+| 实现 | 介质 | 多实例 |
+|------|------|--------|
+| `QueryCacheCoherencyService` | Redis `INCR easybi:query:gen:*` | ✅ 跨实例 |
+| 同上（无 Redis） | 进程内 `AtomicLong` | ❌ 单 JVM |
+
+接口定义在 `easybi-query`（`QueryCacheCoherency` / `NoOpQueryCacheCoherency`）；server 层 `CoreBeansConfiguration` 装配。dev 无 Redis 时 L2 为 `NoOpQueryCache`（不存结果），generation 仍可用于未来启用 L2 或单测。
+
+**执行前 SQL 网关（`SqlExecutionGuard`，2026-07 审计加固）：**
+
+| 阶段 | 组件 | 说明 |
+|------|------|------|
+| 快速模式 | `SQLInjectionGuard` | 空字节、堆叠语句（分号后仍有 SQL）、`/*` `*/` `XP_` `EXEC` |
+| AST | `SqlQueryValidator.validateSelectOnly` | 单条 SELECT + 关键字黑名单 |
+| 统一入口 | `SqlExecutionGuard.validateForExecution` | `QueryEngine`、`AdHocQueryExecutor` 执行前调用 |
+
+保存时与每次 `SemanticResolver` resolve 仍校验 base SQL；图表字段/过滤值经 `ChartConfigSanitizer` 白名单。JDBC 层仍为 `Statement` 字符串执行（参数化绑定为后续 Phase）。
 
 ### 6.8 SemanticResolver（MVP 伪代码）
 
@@ -1133,8 +1171,8 @@ Controller **直接注入** `service/query/` 子服务（无 Facade）。批量�
 |----|------|------------|
 | `ChartQueryService` | 单图查询、预览、导出校验 | `QueryController`、`ExportService` |
 | `DashboardQueryService` | 认证态仪表盘批量查询 | `QueryController` |
-| `PublishedDashboardQueryService` | 公开/已发布盘查询、`requireAuth` | `PublicQueryController`、`JwtWebSocketHandshakeInterceptor` |
-| `ChartQueryExecutor` | 单图执行（认证 / 公开） | 上述 Service |
+| `PublishedDashboardQueryService` | 公开链接盘鉴权与查数（`requirePublishedMetadataAccess` / `queryPublishedDashboard`） | `PublicQueryController`、`PublicDashboardController`、`JwtWebSocketHandshakeInterceptor`、`DashboardSubscribeAuthorizer` |
+| `ChartQueryExecutor` | 单图执行（需登录 + 数据集/数据源 ACL） | 上述 Service |
 | `ChartQuerySupport` | 请求构建、baseSql、审计 | 上述 Service |
 | `QueryConcurrencyLimiter` | 按数据源 `sourceId` Semaphore 限流 | `ChartQueryExecutor` |
 
@@ -1156,7 +1194,7 @@ public List<ChartQueryResult> queryDashboard(String dashboardId, ...) {
 }
 ```
 
-匿名/公开访问时，Cache Key 中 `userId` 使用 `__public__`；行级权限在 `executePublic` 中 `skipRowLevel=true`。
+公开链接与认证态批量查询均走同一执行链：Cache Key 含真实 `userId` 与 `dataScopeHash`；行级权限按登录用户 `data_scope` 注入（admin 角色 `skipRowLevel` 除外，见 10.5）。
 
 ---
 
@@ -1403,9 +1441,7 @@ EasyBI/                              # Monorepo 根目录
 │       ├── application.yml
 │       └── db/migration/            # Flyway 迁移脚本（按 vendor 分子目录）⭐
 │           ├── mysql/
-│           │   ├── V1__baseline_schema.sql
-│           │   ├── V2__seed_rbac.sql
-│           │   └── V3__demo_sales.sql
+│           │   └── V1__baseline_schema.sql
 │           ├── postgresql/ …
 │           ├── oracle/ …
 │           └── sqlserver/ …
@@ -1447,14 +1483,14 @@ easybi-metadata/                     # 🔌 外部数据源（纯 Java，无 Spr
 easybi-query/                        # 🧠 查询引擎（纯 Java，无 Spring 注解）
 │   └── com/easybi/query/
 │       ├── QueryEngine、ChartSQLBuilder、PermissionGuard
-│       └── cache/                   # QueryCache 接口、NoOpQueryCache、CacheKeyGenerator
+│       └── cache/                   # QueryCache、QueryCacheCoherency 接口、CacheKeyGenerator
 
 easybi-server/                       # 🌐 Web 应用模块
 │   └── com/easybi/server/
 │       ├── validation/
 │       │   ├── layout/              # DashboardSaveValidator、LayoutConfigValidator
 │       │   └── security/            # JdbcUrlHostValidator、UrlSecurityValidator 等
-│       ├── config/CoreBeansConfiguration.java   # 装配 query/metadata Bean + RedisQueryCache
+│       ├── config/CoreBeansConfiguration.java   # 装配 query/metadata Bean + RedisQueryCache + QueryCacheCoherency
 │       ├── controller/              # REST（直接注入子 Service）
 │       ├── service/
 │       │   ├── query/               # ChartQueryService、DashboardQueryService 等
@@ -1507,10 +1543,10 @@ GET    /api/v1/datasources/:id/tables   # 获取表列表
 GET    /api/v1/datasources/:id/tables/:table/columns  # 获取字段列表
 
 # ==================== 数据集管理 ====================
-POST   /api/v1/datasets                 # 创建数据集；body 可选 publishSafe
+POST   /api/v1/datasets                 # 创建数据集
 GET    /api/v1/datasets                 # 数据集列表
 GET    /api/v1/datasets/:id             # 数据集详情(含字段)
-PUT    /api/v1/datasets/:id             # 更新数据集（需 dataset:manage + 资源 ACL edit/manage）；body 可选 publishSafe
+PUT    /api/v1/datasets/:id             # 更新数据集（需 dataset:manage + 资源 ACL edit/manage）
 DELETE /api/v1/datasets/:id             # 删除数据集（同上写保护）
 POST   /api/v1/datasets/:id/preview     # 预览数据
 GET    /api/v1/datasets/:id/fields/:fieldName/values  # 筛选器字段去重值
@@ -1526,8 +1562,8 @@ GET    /api/v1/dashboards/trash         # 回收站列表（dashboard:manage）
 POST   /api/v1/dashboards/:id/restore   # 从回收站恢复；@Audited dashboard.restore
 DELETE /api/v1/dashboards/:id/purge     # 彻底删除（bi_chart、版本快照、仪表盘行）；@Audited dashboard.purge
        # 定时任务：easybi.dashboard.trash.retention-days（默认 30 天）自动 purge 超期条目
-POST   /api/v1/dashboards/:id/publish   # 发布；body 可选 expiresInDays、requireAuth（写入 publish_config）
-POST   /api/v1/dashboards/:id/publish-token/rotate  # 轮换 token；body 同上，可更新 requireAuth
+POST   /api/v1/dashboards/:id/publish   # 发布；body 可选 expiresInDays
+POST   /api/v1/dashboards/:id/publish-token/rotate  # 轮换 token；body 同上
 GET    /api/v1/dashboards/:id/versions  # 版本历史 (Phase 3)
 
 # GET /dashboards/:id 响应结构 ⭐
@@ -1535,7 +1571,6 @@ GET    /api/v1/dashboards/:id/versions  # 版本历史 (Phase 3)
 #   "id": "...",
 #   "name": "销售仪表盘",
 #   "version": 3,
-#   "publishRequireAuth": false,   // 来自 publish_config.requireAuth
 #   "layoutConfig": { "grid": {...}, "widgets": [...] },   // 布局 SSOT
 #   "themeConfig": {...},
 #   "charts": [                                              // bi_chart 行，按 widget.refId 关联
@@ -1589,18 +1624,19 @@ POST   /api/v1/export/chart/:id/image        # Phase 2 — 导出图表图片 (�
 POST   /api/v1/export/chart/:id/csv          # Phase 2 — 导出图表数据 CSV (同步)
 POST   /api/v1/export/dashboard/:id/pdf      # Phase 3 — 小报表同步 PDF
 
-# ==================== 公开访问 (Phase 3) ====================
-GET    /api/v1/public/dashboards/:publishToken        # 发布盘元数据（layout + charts）
-POST   /api/v1/public/dashboards/:publishToken/query  # 公开盘批量查询；单图失败项带 error，不阻断整页
-       # widgetIds 未传时：不允许的 chartType / 非 publish_safe 数据集静默跳过（不返回该项）
-       # widgetIds 已传（如 Tab 可见集）：失败项返回 error，与认证态一致
-       # publishConfig.requireAuth=false → 不注入 data_scope
-       # publishConfig.requireAuth=true  → 需 JWT，正常行级权限
+# ==================== 公开链接 (Phase 3) ====================
+GET    /api/v1/public/dashboards/:publishToken        # 发布盘元数据（layout + charts）；需 JWT
+GET    /api/v1/public/dashboards/:publishToken/datasets/:datasetId/fields/:fieldName/values
+       # 公开盘筛选器字段值；需 JWT + 仪表盘读 ACL；字段须在 layout 白名单（DashboardFilterFieldPolicy）
+POST   /api/v1/public/dashboards/:publishToken/query  # 公开链接盘批量查询；需 JWT + 资源 ACL
+       # PublishedDashboardAccess 解析 token → requirePublishedMetadataAccess / queryPublishedDashboard
+       # 与认证态同链查数；单图失败项带 error，不阻断整页；正常注入 data_scope
+       # Spring Security：/api/v1/public/** 无 permitAll，未登录返回 401
 
 # ==================== 权限管理 ====================
 POST   /api/v1/auth/login              # 用户登录
 POST   /api/v1/auth/refresh            # 刷新Token
-GET    /api/v1/permissions/subjects    # ACL 授权用：当前租户用户/角色下拉（需任一 *:manage）
+GET    /api/v1/permissions/subjects    # ACL 授权用：用户/角色下拉；@RequireAclSubjectsList（无 resourceId → 任一 *:manage；有 resourceId → 资源 manage ACL）
 POST   /api/v1/permissions             # 资源 ACL 授权 (bi_resource_permission)
 GET    /api/v1/permissions             # 列出某资源 ACL；query: resourceType, resourceId
 DELETE /api/v1/permissions/:id         # 撤销资源 ACL
@@ -1699,16 +1735,17 @@ GET    /api/v1/audit/queries           # 查询审计分页；query: page,size,u
 └──────────────────┘ └──────────────────┘ └──────────────────┘
 
 ① 用户点击饼图中的"华东"扇区
-   → store.activeLinkageFilters = [{ fieldId: 'region', value: '华东' }]
-   → w2(柱状图) 检测到linkageInput，自动附加 WHERE region = '华东'
-   → w3(明细表) 同理
+   → store.linkageFilter = { sourceChartId, fieldName, value }
+   → 运行时读取源 widget.linkageOutput + linkageScope
+   → linkageScope=all 且无规则：除源图外全部图表附加 WHERE
+   → linkageScope=explicit：仅规则中 targetWidgetId 对应图表附加 WHERE
 
 ② 用户点击空白区域 → 取消联动 → 所有图表恢复
 
-③ 联动拓扑管理（防止死循环）：
-   - 维护联动有向图
-   - 检测环 (DFS)
-   - 限制最大联动深度=3
+③ 联动拓扑管理（防止持久化环）：
+   - 维护 linkageOutput 有向图
+   - 保存/设计器配置时 DFS 环检测
+   - 运行时单次点击 1-hop（不链式传递）；无 maxDepth 限制
 ```
 
 ---
@@ -1761,7 +1798,7 @@ GET    /api/v1/audit/queries           # 查询审计分页；query: page,size,u
 │  ┌─────────────────────────────────────────────────────────────────┐   │
 │  │  bi_query_log：图表/SQL 查询（异步写入 QueryAuditService）          │   │
 │  │  - 租户、用户、chartId、SQL、耗时、行数、row_limit、truncated、cache_hit、error │   │
-│  │  - 批量查询单图失败亦落库；公开查询 user_id=__public__              │   │
+│  │  - 批量查询单图失败亦落库；user_id 为登录用户 id                      │
 │  │  bi_audit_log：操作审计（@Audited AOP + OperationAuditService）    │   │
 │  │  - 登录/仪表盘 CRUD·发布·软删除(delete)/ACL/租户管理；IP/UA 捕获    │   │
 │  │  - GET /audit/operations|queries（audit:view，租户内只读）          │   │
@@ -1836,8 +1873,8 @@ PermissionGuard 将 rules 转为 SQL WHERE 片段，字段名须在 `schema_snap
 2. bi_resource_permission.deny → 直接拒绝访问
 3. bi_resource_permission (view/edit/manage) → 覆盖角色默认 permissions
 4. bi_role.permissions (功能权限) → dashboard:view / dataset:edit 等
-5. data_scope (行级) → 注入 QueryEngine（admin 与匿名公开访问除外，见 10.6）
-6. permission_type=public 的已发布仪表盘 → 无 ACL 时登录用户默认可 view；**已配置 ACL 时仍须显式 allow**
+5. data_scope (行级) → 注入 QueryEngine（admin 角色 skipRowLevel 除外，见 10.5）
+6. 已发布 private 仪表盘 → 无 ACL 时须持全局 `dashboard:view` 或资源 allow；**查数另须 dataset/datasource view ACL**
 ```
 
 冲突规则：**deny > allow**；无 ACL 记录时回退到角色 permissions。
@@ -1852,41 +1889,62 @@ PermissionGuard 将 rules 转为 SQL WHERE 片段，字段名须在 `schema_snap
 
 无资源 ACL 记录时，上表 edit/manage 列回退到全局 `*:manage` 角色权限；**已配置 ACL 时须满足对应级别的 allow**，不能单靠全局 `*:view` 越权。
 
-**Controller 进门 vs Service 写权限（方案 A，刻意保留）：**
+**Controller 进门 vs Service 写权限（方案 A，双层）：**
 
-REST Controller 上的 `@RequirePermission` / `@RequireAclManage` 只表示**全局 RBAC 最低进门**，不等同于「该 HTTP 方法的真实写权限」。细粒度判定在 Service（`DashboardAccessPolicy`、`DatasetService`、`ResourceAccessService` 等）。
+REST Controller 上的 `@RequirePermission` / `@RequireAclManage` / `@RequireAclSubjectsList` 表示**全局 RBAC 或资源 manage 进门**；资源级 edit/manage 细粒度判定仍在 Service（`DashboardAccessPolicy`、`DatasetService`、`ResourceAccessService` 等）。
 
 ```
-请求 → Controller（全局 *:view 或 *:manage 进门）
+请求 → Controller（全局 *:view 或 *:manage 进门；manage 类写操作另需全局 *:manage）
      → Service（按资源 ID 查 ACL：edit / manage，或回退全局 *:manage）
      → 403 若未授权
 ```
 
-典型映射（**以 Service 为准**）：
+典型映射（**Service 列仍为最终写权限依据**）：
 
 | HTTP | Controller 注解 | Service 校验 |
 |------|-----------------|--------------|
 | `GET /dashboards/:id` | `dashboard:view` | `requireDashboardRead` |
 | `PUT /dashboards/:id`（保存） | `dashboard:view` | `requireDashboardEdit` |
-| `POST /dashboards/:id/publish` | `dashboard:view` | `requireDashboardManage` |
+| `PATCH /dashboards/:id/layout` | `dashboard:view` | `requireDashboardEdit` |
+| `POST /dashboards/:id/publish` | `dashboard:manage` | `requireDashboardManage` |
+| `POST /dashboards/:id/publish-token/rotate` | `dashboard:manage` | `requireDashboardManage` |
+| `POST /dashboards/:id/unpublish` | `dashboard:manage` | `requireDashboardManage` |
+| `DELETE /dashboards/:id` | `dashboard:manage` | `requireDashboardManage` |
+| `POST /dashboards/:id/restore` / `DELETE .../purge` | `dashboard:manage` | trash Service manage |
+| `POST /dashboards/:id/versions/:v/rollback` | `dashboard:manage` | `requireDashboardManage` |
 | `POST /dashboards`（新建） | `dashboard:manage` | 无既有资源 ACL，进门即须全局 manage |
 | `PUT /datasets/:id` | `dataset:view` | `requireDatasetEdit` |
-| `DELETE /datasets/:id` | `dataset:view` | `requireDatasetManage` |
+| `DELETE /datasets/:id` | `dataset:manage` | `requireDatasetManage` |
+| `PUT /datasources/:id` | `datasource:view` | `requireDataSourceEdit` |
+| `DELETE /datasources/:id` | `datasource:manage` | `requireDataSourceManage` |
 | `POST /datasets`（新建） | `dataset:manage` | 另须目标数据源 `requireDataSourceEdit` |
 
-**为何不把写接口 Controller 注解统一改成 `*:manage`？**
+**为何 edit 类写接口仍用 `*:view` 进门？**
 
-支持「**仅资源 ACL 的协作者**」：用户全局只有 `dashboard:view`（或 `dataset:view`），但对某条资源被授予 `edit` ACL 时，仍应能保存该仪表盘/数据集。若在 Controller 层要求全局 `*:manage`，会在进入 Service 前直接 403，破坏 Phase 3 资源授权模型。
+支持「**仅资源 ACL 的协作者**」：用户全局只有 `dashboard:view`（或 `dataset:view`），但对某条资源被授予 `edit` ACL 时，仍应能保存该仪表盘/数据集。若在 Controller 层对 **save/patch/update** 要求全局 `*:manage`，会在进入 Service 前直接 403，破坏 Phase 3 资源授权模型。
+
+**为何 manage 类写接口在 Controller 也要求 `*:manage`？**
+
+publish / delete / rollback / restore 等**结构性变更**在进门即拦截无全局 manage 的用户，减少无效请求进入 Service；Service 仍二次校验资源 manage ACL（或全局 manage 回退）。
 
 **安全性：** Controller 的 `*:view` 进门**不能**单独授予写权限。仅有全局 view、且无资源 edit/manage ACL 的用户，在 Service 层会回退要求 `*:manage` 并拒绝。审计写接口时应检查 Service 调用链，而非仅看 Controller 注解。
 
-若未来要在 Controller 层也表达资源级写权限，需新增解析路径参数并查 ACL 的注解（如 `@RequireResourceWrite`），与 Service 逻辑重复，当前未采用。
+若未来要在 Controller 层也表达资源级 **edit** 权限，需新增解析路径参数并查 ACL 的注解（如 `@RequireResourceWrite`），与 Service 逻辑重复，当前未采用。
+
+**Access Token 单活（`ActiveAccessTokenService`）：**
+
+| 项 | 说明 |
+|----|------|
+| 用途 | 每用户仅一个有效 Access Token `jti`；登出 / 改密 / 禁用 / 重登后旧 Access 立即 401 |
+| 有 Redis | Key `easybi:access-jti:{userId}`，TTL 与 Access 一致；**多实例共享** |
+| 无 Redis | 进程内 Map + **expiresAt** TTL；**多实例不共享**（单节点 dev 可接受） |
+| 强制 Redis | **不要求**；与 Query L2 的 prod Redis 校验独立 |
 
 **ACL 管理 API 与 subjects 目录收窄（`AclDirectoryService`）：**
 
 资源 ACL 的 `list` / `grant` / `revoke` 在 Controller 使用 `@RequireAclManage`，Aspect 解析 `resourceType` + `resourceId` 后调用 `requireResourceManage`（与 `ResourcePermissionService` 一致），**不再要求**全局 `dashboard:manage` 等即可管理「仅拥有资源 manage ACL」的资源。
 
-`GET /api/v1/permissions/subjects` 供授权抽屉下拉选择主体，鉴权在 Service（Controller 无额外注解）：
+`GET /api/v1/permissions/subjects` 供授权抽屉下拉选择主体，Controller 使用 **`@RequireAclSubjectsList`**（`RequireAclSubjectsListAspect` → `AclDirectoryService.requireListSubjectsAccess`）：
 
 | 调用方式 | 门槛 | 返回 users | 返回 roles |
 |----------|------|------------|------------|
@@ -1908,20 +1966,26 @@ REST Controller 上的 `@RequirePermission` / `@RequireAclManage` 只表示**全
 
 前端：`ResourceAclDrawer` 打开时请求 `GET /permissions/subjects?resourceType=&resourceId=`；`canOpen` 仅依赖 API 字段 `canResourceManage`（不再要求全局 `*:manage`）。
 
-前端：`/datasets` 表单 `publishSafe`；仪表盘发布弹窗 `requireAuth` ↔ 上表 `publish_config` / `bi_dataset.publish_safe`。
+### 10.6 公开发布（公开链接）
 
-### 10.6 公开发布安全（Phase 3）
+公开链接通过 `publish_token` 分享 URL（`/public/dashboard/{publishToken}`），**layout 元数据与查数均需登录**；Spring Security 对 `/api/v1/public/**` 与业务 API 同样要求 JWT。
 
-| 配置 | 行为 |
-|------|------|
-| `publish_token` | 随机 UUID，URL: `/public/dashboard/{publishToken}` |
-| `publishConfig.requireAuth=false` | 匿名只读；**不注入 data_scope**；图表数据集须在 UI/API 标记 `publishSafe=true`（库字段 `publish_safe`） |
-| `publishConfig.requireAuth=true` | 需 JWT 登录；正常执行行级权限；发布/轮换 body 或前端开关设置 |
-| Token 轮换 | `POST /dashboards/:id/publish-token/rotate` 重新生成 token，旧链接失效 |
-| 链接过期 | `publish_token_expires_at`（发布/轮换 body 可选 `expiresInDays`）；过期返回 410 |
-| 回收站 | 软删除 `dashboard.delete`；`GET /trash` · restore · purge；超期自动 purge 孤立 `bi_chart` |
-| 批量查询 | `POST /public/dashboards/:publishToken/query`；单图 `error` 不拖垮整批；见上表 widgetIds 特例 |
+| 配置 / 行为 | 说明 |
+|-------------|------|
+| `publish_token` | 随机 UUID；`POST .../publish` 或 `.../publish-token/rotate` 生成/轮换 |
+| `publish_token_expires_at` | 发布/轮换 body 可选 `expiresInDays`；过期返回 410 |
+| `publish_url` | 相对路径 `/public/dashboard/{token}`，供前端复制 |
+| 访问控制 | metadata / field-values / WebSocket 经 `requirePublishedMetadataAccess` → `DashboardAccessPolicy.requirePublishedView`（持有效 publishToken 的登录用户可访问该盘，仍受 **deny ACL** 约束）；`POST .../query` 同样调用 `requirePublishedView`；单图经 `ChartQueryExecutor` 走 publish-link 数据集/数据源 ACL（`requireDatasetViewViaPublishLink`） |
+| 行级权限 | 与认证态一致：按登录用户 `data_scope` 注入 QueryEngine |
+| Token 轮换 | 旧链接立即失效 |
+| 取消发布 | `POST .../unpublish` 清空 token / url / 过期时间 |
+| 回收站 | 软删除时同步取消发布 |
+| 批量查询 | `POST /public/dashboards/:publishToken/query`；单图 `error` 不拖垮整批 |
+| 筛选字段值 | `GET .../datasets/:datasetId/fields/:fieldName/values`；`DashboardFilterFieldPolicy` 校验 field 属于该盘 layout 引用的 dataset |
+| WebSocket | 握手可带 `publishToken` 参数订阅公开 topic，同样需 JWT + ACL |
 | 嵌入 iframe | `Content-Security-Policy: frame-ancestors` 白名单域名 |
+
+前端：仪表盘列表「发布/轮换」弹窗仅配置**有效天数**；公开页未登录时展示登录引导。
 
 ---
 
@@ -2082,7 +2146,7 @@ Phase 4 (高级特性 - 按需)
 │   ├── layout_config SSOT：布局/联动/筛选 Widget 统一持久化             │
 │   ├── EChartsBridge 委托 plugin.buildOption，配置与渲染解耦            │
 │   ├── 设计器：debounce 500ms + AbortController 实时预览                │
-│   └── 组件联动：有向图拓扑 + 环检测 + 最大深度 3                        │
+│   └── 组件联动：linkageOutput 有向图 + 环检测 + 单次点击 1-hop
 │                                                                         │
 │   🌐 接入层 (MVP: Nginx + Spring Security)                            │
 │   ├── RESTful /api/v1/ + 统一响应体 R<T>                               │
@@ -2187,7 +2251,7 @@ PermissionGuard 设计       @antv/s2 透视表           CDC 缓存失效
 | **FormulaParser** | 无语法规范 | 白名单 AST 规范 (6.6) |
 | **缓存** | 权限变更不失效 | 6.7 补充失效策略 |
 | **导出** | 仅同步 API | 异步 export/tasks (Phase 3) |
-| **发布** | publish_url 无安全设计 | publish_token + 10.6 公开访问 |
+| **发布** | publish_url 无安全设计 | publish_token + 登录后公开链接访问 (§10.6) |
 | **union** | 无表结构 | query_config.queries[] 结构 |
 | **chart_type** | 与 config.chartType 可能冲突 | chart_type 权威 + 保存校验 |
 | **tenant_id** | V1 未实现 | 见 §1.3 Phase 4+ 规划 |
@@ -2218,7 +2282,7 @@ PermissionGuard 设计       @antv/s2 透视表           CDC 缓存失效
 | **5.2 TS 类型** | `i` / `globalFilters` 与 5.3 JSON 不一致 | 统一为 `id` / `refId`，移除 globalFilters |
 | **ChartConfig** | linkage 与 layout 双存 | 删除 linkage，联动仅存 layout |
 | **data_scope** | 10.1 简写 vs 10.4 结构化 | 10.1 改为 rules 格式 |
-| **公开访问** | URL + Header 双 token、语义冲突 | 仅 URL path；requireAuth 语义与 10.6 对齐 |
+| **公开访问** | URL + Header 双 token、语义冲突 | 仅 URL path；layout/查数均需 JWT + ACL (§10.6) |
 | **ACL deny** | 承诺 deny 但无字段 | permission 增加 `deny` 类型 |
 | **GET dashboard** | 响应结构未定义 | 8.3 补充 layoutConfig + charts 契约 |
 | **保存流程** | 无事务与 ID 约定 | 5.3 单事务 + widget.id/refId 表 |
@@ -2492,8 +2556,18 @@ QueryController
   ├─ POST /query/preview    → ChartQueryService
   └─ POST /query/dashboard  → DashboardQueryService → executeBatch → ChartQueryExecutor
 
+PublicDashboardController
+  ├─ GET .../{publishToken}  → PublishedDashboardAccess.requireByPublishToken
+  │                          → PublishedDashboardQueryService.requirePublishedMetadataAccess
+  │                          → DashboardCrudService.getPublicDetail(dashboard)
+  └─ GET .../datasets/:datasetId/fields/:fieldName/values
+                             → 同上鉴权 → DatasetService.listFieldValuesForPublishedDashboard
+                                （DashboardFilterFieldPolicy 白名单）
+
 PublicQueryController
-  └─ POST .../query         → PublishedDashboardQueryService
+  └─ POST .../query          → PublishedDashboardAccess.requireByPublishToken
+                             → PublishedDashboardQueryService.queryPublishedDashboard
+                             → DashboardQueryService.queryDashboardWithLayout → ChartQueryExecutor
 ```
 
 ### 21.3 后端调用链（仪表盘）
@@ -2650,3 +2724,87 @@ spring:
 | Maven metadata/query 拆分 | P4 ✅ 已落地 | §22.1 |
 | WS 多实例 STOMP relay | P4 规划 | §22.2 |
 | 前端大页面拆分 | 第三批 ✅ | §21.6 |
+
+---
+
+## 二十三、v1.8 安全、缓存与公开 API 一致性
+
+> 与仓库 2026-07 审计修复对齐：公开链路统一 ACL、查询缓存失效闭环、前端 layout 冲突与权限缓存同步。
+
+### 23.1 变更摘要
+
+| 类别 | v1.7 | v1.8 |
+|------|------|------|
+| **公开 metadata** | 文档仍写 `getByPublishToken` | `getPublicDetail(dashboard)`，token 解析在 `PublishedDashboardAccess` |
+| **公开 field-values** | 未文档化 | `GET /public/dashboards/:token/datasets/:id/fields/:name/values` + `DashboardFilterFieldPolicy` |
+| **Cache Key** | 旧格式 `{datasetId}:{hash}...` | `easybi:query:u:{userId}:ds:{datasetId}:{hash}` + Redis 双索引 |
+| **缓存失效** | 数据源 evictPool 删 query key | `QueryCacheInvalidator` 按 user/dataset/dashboard/datasource 分层；delete 无 chart 也 sweep |
+| **版本回滚** | 先删后插 charts | `DashboardVersionService.rollback` upsert，减少中间态 |
+| **前端 409 冲突** | 可能无限 auto-patch | `useLayoutAutoPatch`：409 + dirty 时 `markLayoutClean()` 停止重试；手动 sync 成功清横幅 |
+| **权限变更** | 仅 invalidate query | ACL/用户/角色变更后 `forceSyncSession()` + 扩展 `invalidatePermissionAdminQueries` |
+| **layout drill** | 任意 layout 变更清空 | `buildLayoutInteractionFingerprint` 忽略纯 cosmetic 变更 |
+
+### 23.2 公开 API 鉴权链（统一）
+
+认证态与公开链路的 **读盘 / 查数 / field-values / WebSocket** 在持有有效 `publishToken` 时经 `PublishedDashboardRequestContext` + `DashboardAccessPolicy.requirePublishedView`（publish-link：**仅校验 deny ACL**，不要求 dashboard allow ACL）；数据集/数据源仍经 `ResourceAccessService` publish-link 路径校验引用关系与 deny。认证态 `POST /dashboards/:id/query` 仍走 `requireView`。不存在匿名查数或 metadata 旁路。
+
+### 23.3 前端 queryKeys 补充
+
+| Key 工厂 | 用途 |
+|----------|------|
+| `queryKeys.publicFieldValues(...)` | 公开盘筛选器字段值 |
+| `invalidatePermissionAdminQueries` | 权限管理后失效 dashboard-query、designer-batch、datasets 等 |
+
+### 23.4 文档与代码一致性
+
+| 检查项 | v1.7 | v1.8 |
+|--------|------|------|
+| Cache Key / evict | ⚠️ 与 Redis 实现不一致 | ✅ §6.2 / §6.7 |
+| 公开 field-values | ⚠️ 缺失 | ✅ §8.3 / §10.6 / §21.2 |
+| 用户/角色管理 UI | demo-runbook 仍写「无 CRUD 页」 | ✅ `/admin/users`、`/admin/roles`（见 development-standards §12.1） |
+| **综合就绪度** | ~97% | **~98%**（以仓库为准） |
+
+### 23.5 P2 加固（2026-07）
+
+| 项 | 说明 |
+|----|------|
+| **publish_token 哈希** | DB 存 SHA-256 hex；`PublishResponse` 仍回显明文一次；V1 32 hex 明文落库可 lookup fallback |
+| **publish_url** | 不再持久化含 token 的路径；列表页提示「链接仅在发布/轮换时展示」 |
+| **Redis 全局 sweep** | `evictByPrefix(easybi:query:)` 先删 `easybi:query:index:*`，SCAN 删 value 并 SREM 对侧索引 |
+| **Cache 指纹** | `hashBaseSql` / `hashScope` 升至 128 bit；`data_scope` JSON 键排序后 hash |
+| **AdHoc 限流 TTL** | Redis 并发计数每次 acquire 刷新 EXPIRE |
+| **dev JWT 默认** | `application-dev.yml` 默认 secret ≥32 字符 |
+
+---
+
+## 二十四、v1.9 权限进门、缓存 generation 与 JTI
+
+> 与仓库 2026-07 审计 P2 后续修复对齐。
+
+### 24.1 变更摘要
+
+| 类别 | v1.8 | v1.9 |
+|------|------|------|
+| **Controller manage 写进门** | publish/delete 等 Controller 仍为 `*:view` | manage 类（publish/unpublish/rollback/trash/delete 等）Controller 要求全局 `*:manage`；edit 类（save/patch/update）仍为 `*:view` + Service ACL |
+| **`GET /permissions/subjects`** | 鉴权仅在 Service | `@RequireAclSubjectsList` AOP + `requireListSubjectsAccess()` |
+| **缓存 put 竞态** | evict 与 in-flight 无协调 | `QueryCacheCoherency` generation：`capture` → 执行 → `stillValid` 后 put |
+| **JTI 跟踪** | 无 Redis 时 Map 无 TTL | 进程内 `MemoryJti` + expiresAt；**不强制** Redis 用于 JTI |
+
+### 24.2 关键类
+
+| 类 | 模块 | 职责 |
+|----|------|------|
+| `RequireAclSubjectsList` / `RequireAclSubjectsListAspect` | server.security | subjects 列表进门鉴权 |
+| `QueryCacheCoherency` / `NoOpQueryCacheCoherency` | easybi-query | generation 契约 |
+| `QueryCacheCoherencyService` | server.cache | Redis INCR 或内存 AtomicLong |
+| `ActiveAccessTokenService` | server.security | 单活 jti；Redis 可选 |
+
+### 24.3 文档与代码一致性
+
+| 检查项 | v1.8 | v1.9 |
+|--------|------|------|
+| Controller 写权限双层 | ⚠️ 表仅列 Service | ✅ §10.5 manage/edit 分列 |
+| 缓存 generation | ⚠️ 未文档化 | ✅ §6.7 |
+| subjects AOP | ⚠️ Service-only | ✅ §10.5 / §8.3 |
+| JTI 无 Redis | ⚠️ 无 TTL 说明 | ✅ §10.5 ActiveAccessTokenService |
+| **综合就绪度** | ~98% | **~99%**（以仓库为准） |

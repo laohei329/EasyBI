@@ -138,12 +138,12 @@ try {
     $afterSave = Invoke-Api -WebSession $admin -Path "/api/v1/dashboards/$id"
     Record "save persisted chart" ($afterSave.data.charts.Count -eq 1) "charts=$($afterSave.data.charts.Count)"
 
-    $publish = Invoke-Api -WebSession $admin -Method POST -Path "/api/v1/dashboards/$id/publish" -Body @{ requireAuth = $false }
+    $publish = Invoke-Api -WebSession $admin -Method POST -Path "/api/v1/dashboards/$id/publish" -Body @{}
     $token = $publish.data.publishToken
     Record "publish dashboard" ($token) $token
 
-    $public = Invoke-Api -WebSession (New-Object Microsoft.PowerShell.Commands.WebRequestSession) -Path "/api/v1/public/dashboards/$token"
-    Record "public read" ($public.data.name -eq $name) $public.data.name
+    $public = Invoke-Api -WebSession $admin -Path "/api/v1/public/dashboards/$token"
+    Record "public read (auth)" ($public.data.name -eq $name) $public.data.name
 
     $subjects = Invoke-Api -WebSession $admin -Path "/api/v1/permissions/subjects"
     $viewerRole = $subjects.data.roles | Where-Object { $_.subjectId -match "viewer" } | Select-Object -First 1

@@ -38,11 +38,6 @@ export default function DatasetListTable({
           { title: '名称', dataIndex: 'name' },
           { title: '类型', dataIndex: 'datasetType' },
           {
-            title: '公开可用',
-            dataIndex: 'publishSafe',
-            render: (v: boolean) => (v ? '是' : '否'),
-          },
-          {
             title: '数据源',
             dataIndex: 'sourceId',
             render: (id: string) => sourceNameMap[id] ?? id,

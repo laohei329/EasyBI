@@ -9,7 +9,6 @@ export function isCsrfExemptUrl(url?: string): boolean {
     url.includes('/auth/login')
     || url.includes('/auth/refresh')
     || url.includes('/auth/change-password')
-    || url.includes('/public/')
     || url.includes('/actuator/')
   );
 }

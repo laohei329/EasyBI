@@ -59,14 +59,7 @@ public class QueryController {
     public R<List<ChartQueryResult>> queryDashboard(@PathVariable("id") String id,
                                                    @Valid @RequestBody(required = false) DashboardQueryRequest body,
                                                    HttpServletResponse response) {
-        List<String> widgetIds = body != null ? body.widgetIds() : null;
-        List<ChartQueryResult> results = dashboardQueryService.queryDashboard(
-                id,
-                widgetIds,
-                body != null ? body.runtimeFilters() : null,
-                body != null ? body.chartFilters() : null,
-                body != null ? body.chartConfigOverrides() : null,
-                body != null ? body.draftCharts() : null);
+        List<ChartQueryResult> results = dashboardQueryService.queryDashboard(id, body);
         boolean anyHit = results.stream().anyMatch(ChartQueryResult::cacheHit);
         response.setHeader("X-Cache-Hit", String.valueOf(anyHit));
         return R.ok(results);

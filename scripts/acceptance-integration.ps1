@@ -6,7 +6,6 @@ if (-not $env:FRONTEND_PORT) { $env:FRONTEND_PORT = "5173" }
 $Base = "http://localhost:$($env:SERVER_PORT)"
 $Front = "http://localhost:$($env:FRONTEND_PORT)"
 $DashId = "dashboard-sales"
-$PublishToken = "demo-sales-publish"
 $results = @()
 
 function Add-Result($step, $name, $ok, $detail) {
@@ -124,32 +123,38 @@ if ($okGet) {
     Add-Result "I5" "query/preview chart-bar" $prevOk "rows=$(if ($prevOk) { $prev.Json.data.rows.Count } else { 0 })"
 }
 
-# I6 public metadata (anonymous)
-$pubGet = Invoke-Api -Path "/api/v1/public/dashboards/$PublishToken"
-$pubOk = (-not $pubGet.Error) -and $pubGet.Json.code -eq 0 -and $pubGet.Json.data.id -eq $DashId
-Add-Result "I6" "public GET dashboard" $pubOk $(if ($pubOk) { "published=$($pubGet.Json.data.isPublished)" } else { "fail" })
-
-# I7 public query (anonymous; pivot/table skipped server-side)
-$pubQ = Invoke-Api -Method Post -Path "/api/v1/public/dashboards/$PublishToken/query" -Body @{} -TimeoutSec 90
-$pubCharts = 0
-if ((-not $pubQ.Error) -and $pubQ.Json.code -eq 0 -and $null -ne $pubQ.Json.data) {
-    foreach ($c in $pubQ.Json.data) {
-        if ($null -ne $c.rows -and $c.rows.Count -gt 0) { $pubCharts++ }
+# I6–I9 公开链接（须登录；token 来自已发布盘或现场 publish）
+$publishToken = $null
+if ($okGet -and $get.Json.data.publishToken) {
+    $publishToken = $get.Json.data.publishToken
+}
+if (-not $publishToken) {
+    $pubResp = Invoke-Api -Method Post -Path "/api/v1/dashboards/$DashId/publish" -Headers $authH -Body @{}
+    if ((-not $pubResp.Error) -and $pubResp.Json.code -eq 0) {
+        $publishToken = $pubResp.Json.data.publishToken
     }
 }
-Add-Result "I7" "public query anonymous" ($pubCharts -ge 3) "with_data=$pubCharts"
 
-# I8 public query with admin JWT (published path + row level)
-$pubQAuth = Invoke-Api -Method Post -Path "/api/v1/public/dashboards/$PublishToken/query" -Headers $authH -Body @{} -TimeoutSec 90
-$pubAuthOk = (-not $pubQAuth.Error) -and $pubQAuth.Json.code -eq 0 -and $pubQAuth.Json.data.Count -ge 3
-Add-Result "I8" "public query + JWT" $pubAuthOk "charts=$($pubQAuth.Json.data.Count)"
+if ($publishToken) {
+    $pubGetAnon = Invoke-Api -Path "/api/v1/public/dashboards/$publishToken"
+    Add-Result "I6" "public GET requires auth" ($pubGetAnon.Error -and $pubGetAnon.Status -eq 401) "HTTP $($pubGetAnon.Status)"
 
-# I9 table blocked on public
-$pubTable = Invoke-Api -Method Post -Path "/api/v1/public/dashboards/$PublishToken/query" -Body @{
-    widgetIds = @("w-table")
-} -TimeoutSec 30
-$tableBlocked = $pubTable.Error -and $pubTable.Status -eq 403
-Add-Result "I9" "public blocks table chart" $tableBlocked "HTTP $($pubTable.Status)"
+    $pubQAnon = Invoke-Api -Method Post -Path "/api/v1/public/dashboards/$publishToken/query" -Body @{} -TimeoutSec 90
+    Add-Result "I7" "public query requires auth" ($pubQAnon.Error -and $pubQAnon.Status -eq 401) "HTTP $($pubQAnon.Status)"
+
+    $pubQAuth = Invoke-Api -Method Post -Path "/api/v1/public/dashboards/$publishToken/query" -Headers $authH -Body @{} -TimeoutSec 90
+    $pubAuthOk = (-not $pubQAuth.Error) -and $pubQAuth.Json.code -eq 0 -and $pubQAuth.Json.data.Count -ge 3
+    Add-Result "I8" "public query + JWT" $pubAuthOk "charts=$($pubQAuth.Json.data.Count)"
+
+    $pubGetAuth = Invoke-Api -Path "/api/v1/public/dashboards/$publishToken" -Headers $authH
+    $pubMetaOk = (-not $pubGetAuth.Error) -and $pubGetAuth.Json.code -eq 0 -and $pubGetAuth.Json.data.id -eq $DashId
+    Add-Result "I9" "public GET + JWT" $pubMetaOk $(if ($pubMetaOk) { "name=$($pubGetAuth.Json.data.name)" } else { "fail" })
+} else {
+    Add-Result "I6" "public GET requires auth" $false "no publishToken"
+    Add-Result "I7" "public query requires auth" $false "no publishToken"
+    Add-Result "I8" "public query + JWT" $false "no publishToken"
+    Add-Result "I9" "public GET + JWT" $false "no publishToken"
+}
 
 Write-Host ""
 $results | Format-Table Step, Name, Ok, Detail -AutoSize

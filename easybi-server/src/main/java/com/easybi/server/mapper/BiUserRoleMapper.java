@@ -26,6 +26,9 @@ public interface BiUserRoleMapper {
             """)
     List<UserRoleAssignment> findAssignmentsByUserIds(@Param("userIds") List<String> userIds);
 
+    @Select("SELECT user_id FROM bi_user_role WHERE role_id = #{roleId}")
+    List<String> findUserIdsByRoleId(@Param("roleId") String roleId);
+
     @Select("SELECT COUNT(*) FROM bi_user_role WHERE role_id = #{roleId}")
     long countByRoleId(@Param("roleId") String roleId);
 

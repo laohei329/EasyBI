@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.when;
 
@@ -26,30 +27,23 @@ class AdminGuardServiceTest {
     AdminGuardService adminGuardService;
 
     @Test
-    void rejectsDisablingLastActiveAdmin() {
-        when(userRoleMapper.findRoleIdsByUserId("user-admin")).thenReturn(List.of(BuiltinRoles.ADMIN_ROLE_ID));
-        when(userRoleMapper.countActiveUsersByRoleId(BuiltinRoles.ADMIN_ROLE_ID)).thenReturn(1L);
+    void ensureCallerCanAssignAdminRole_rejectsNonAdmin() {
+        BiRole admin = new BiRole();
+        admin.setId(BuiltinRoles.ADMIN_ROLE_ID);
 
-        assertThrows(BizException.class, () -> adminGuardService.ensureNotLastActiveAdmin("user-admin"));
+        BizException ex = assertThrows(BizException.class, () ->
+                adminGuardService.ensureCallerCanAssignAdminRole(List.of(admin), "user-1"));
+        assertEquals(403, ex.getCode());
     }
 
     @Test
-    void allowsDisablingWhenAnotherAdminExists() {
-        when(userRoleMapper.findRoleIdsByUserId("user-admin")).thenReturn(List.of(BuiltinRoles.ADMIN_ROLE_ID));
-        when(userRoleMapper.countActiveUsersByRoleId(BuiltinRoles.ADMIN_ROLE_ID)).thenReturn(2L);
+    void ensureCallerCanAssignAdminRole_allowsAdminCaller() {
+        BiRole admin = new BiRole();
+        admin.setId(BuiltinRoles.ADMIN_ROLE_ID);
+        when(userRoleMapper.findRoleIdsByUserId("admin-1"))
+                .thenReturn(List.of(BuiltinRoles.ADMIN_ROLE_ID));
 
-        assertDoesNotThrow(() -> adminGuardService.ensureNotLastActiveAdmin("user-admin"));
-    }
-
-    @Test
-    void rejectsRemovingAdminRoleFromLastAdmin() {
-        BiRole viewer = new BiRole();
-        viewer.setId(BuiltinRoles.VIEWER_ROLE_ID);
-        when(userRoleMapper.findRoleIdsByUserId("user-admin")).thenReturn(List.of(BuiltinRoles.ADMIN_ROLE_ID));
-        when(userRoleMapper.countActiveUsersByRoleId(BuiltinRoles.ADMIN_ROLE_ID)).thenReturn(1L);
-
-        assertThrows(
-                BizException.class,
-                () -> adminGuardService.ensureAdminRoleRetained("user-admin", List.of(viewer)));
+        assertDoesNotThrow(() ->
+                adminGuardService.ensureCallerCanAssignAdminRole(List.of(admin), "admin-1"));
     }
 }

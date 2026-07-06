@@ -18,13 +18,10 @@ import com.easybi.server.mapper.BiDashboardVersionMapper;
 import com.easybi.server.realtime.DashboardEventPublisher;
 import com.easybi.server.security.EasyBiUserDetails;
 import com.easybi.server.security.ResourceAccessService;
-import com.easybi.server.security.UserContextService;
 import com.easybi.server.service.ChartConfigValidationService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
@@ -37,15 +34,12 @@ import java.util.stream.Collectors;
 @Component
 public class DashboardSupport {
 
-    private static final Logger log = LoggerFactory.getLogger(DashboardSupport.class);
-
     private final BiDashboardMapper dashboardMapper;
     private final BiChartMapper chartMapper;
     private final BiDashboardVersionMapper versionMapper;
     private final ObjectMapper objectMapper;
     private final ChartConfigValidationService chartConfigValidation;
     private final ResourceAccessService resourceAccessService;
-    private final UserContextService userContextService;
     private final DashboardEventPublisher dashboardEventPublisher;
 
     public DashboardSupport(BiDashboardMapper dashboardMapper,
@@ -54,7 +48,6 @@ public class DashboardSupport {
                             ObjectMapper objectMapper,
                             ChartConfigValidationService chartConfigValidation,
                             ResourceAccessService resourceAccessService,
-                            UserContextService userContextService,
                             DashboardEventPublisher dashboardEventPublisher) {
         this.dashboardMapper = dashboardMapper;
         this.chartMapper = chartMapper;
@@ -62,7 +55,6 @@ public class DashboardSupport {
         this.objectMapper = objectMapper;
         this.chartConfigValidation = chartConfigValidation;
         this.resourceAccessService = resourceAccessService;
-        this.userContextService = userContextService;
         this.dashboardEventPublisher = dashboardEventPublisher;
     }
 
@@ -120,7 +112,6 @@ public class DashboardSupport {
                 dashboard.getDescription(),
                 dashboard.getVersion(),
                 dashboard.published(),
-                parsePublishRequireAuth(dashboard),
                 includeToken ? dashboard.getPublishToken() : null,
                 layout,
                 parseJson(dashboard.getThemeConfig()),
@@ -151,26 +142,9 @@ public class DashboardSupport {
                 dashboard.getDescription(),
                 dashboard.getVersion(),
                 dashboard.published(),
-                parsePublishRequireAuth(dashboard),
                 layout,
                 parseJson(dashboard.getThemeConfig()),
                 chartDtos);
-    }
-
-    public boolean parsePublishRequireAuth(BiDashboard dashboard) {
-        if (dashboard.getPublishConfig() == null || dashboard.getPublishConfig().isBlank()) {
-            return true;
-        }
-        try {
-            return objectMapper.readTree(dashboard.getPublishConfig()).path("requireAuth").asBoolean(true);
-        } catch (JsonProcessingException e) {
-            log.warn("Invalid publishConfig for dashboard {}: {}", dashboard.getId(), e.getMessage());
-            return true;
-        }
-    }
-
-    public static String writePublishConfig(boolean requireAuth) {
-        return "{\"requireAuth\":" + requireAuth + "}";
     }
 
     public JsonNode parseJson(String json) {
@@ -201,6 +175,13 @@ public class DashboardSupport {
     }
 
     public void notifyDashboardUpdated(BiDashboard dashboard, String trigger) {
+        notifyDashboardUpdated(dashboard, trigger, null);
+    }
+
+    /**
+     * @param publishTokenOverride 非 null 时向该公开 topic 广播（用于 unpublish/rotate 通知旧链接订阅方）
+     */
+    public void notifyDashboardUpdated(BiDashboard dashboard, String trigger, String publishTokenOverride) {
         String actorUserId = null;
         String actorUsername = null;
         var auth = SecurityContextHolder.getContext().getAuthentication();
@@ -208,7 +189,9 @@ public class DashboardSupport {
             actorUserId = details.getUserId();
             actorUsername = details.getUsername();
         }
-        String publishToken = dashboard.published() ? dashboard.getPublishToken() : null;
+        String publishToken = publishTokenOverride != null && !publishTokenOverride.isBlank()
+                ? publishTokenOverride.trim()
+                : (dashboard.published() ? dashboard.getPublishToken() : null);
         dashboardEventPublisher.publishUpdated(
                 dashboard.getId(),
                 dashboard.getVersion(),
@@ -257,6 +240,64 @@ public class DashboardSupport {
         validateChartWidgetsInArray(layout.path("mobile").path("widgets"), chartIds);
     }
 
+    /** charts[] 中每条记录须在 layout 中有 chart widget 引用 */
+    public void validateChartsReferencedInLayout(JsonNode layout, List<ChartDto> charts) {
+        if (charts == null || charts.isEmpty()) {
+            return;
+        }
+        Set<String> layoutChartRefIds = new java.util.HashSet<>();
+        collectLayoutChartRefIds(layout.path("widgets"), layoutChartRefIds);
+        collectLayoutChartRefIds(layout.path("mobile").path("widgets"), layoutChartRefIds);
+        for (ChartDto chart : charts) {
+            String id = chart.id();
+            if (id != null && !id.isBlank() && !layoutChartRefIds.contains(id)) {
+                throw new BizException(400, "Chart is not referenced in layout: " + id);
+            }
+        }
+    }
+
+    /** layout patch 后删除 DB 中无 widget 引用的 orphan charts，返回剩余 chart DTO */
+    public List<ChartDto> reconcileOrphanChartsAfterLayoutPatch(String dashboardId, JsonNode layout) {
+        Set<String> layoutChartRefIds = new java.util.HashSet<>();
+        collectLayoutChartRefIds(layout.path("widgets"), layoutChartRefIds);
+        collectLayoutChartRefIds(layout.path("mobile").path("widgets"), layoutChartRefIds);
+        List<BiChart> existing = chartMapper().selectList(
+                new LambdaQueryWrapper<BiChart>().eq(BiChart::getDashboardId, dashboardId));
+        for (BiChart chart : existing) {
+            if (!layoutChartRefIds.contains(chart.getId())) {
+                chartMapper().deleteById(chart.getId());
+            }
+        }
+        List<BiChart> remaining = chartMapper().selectList(
+                new LambdaQueryWrapper<BiChart>().eq(BiChart::getDashboardId, dashboardId));
+        return remaining.stream()
+                .map(c -> new ChartDto(c.getId(), c.getWidgetId(), c.getDatasetId(), c.getChartType(), c.getTitle(),
+                        parseJson(c.getConfig())))
+                .toList();
+    }
+
+    private void collectLayoutChartRefIds(JsonNode widgets, Set<String> out) {
+        if (!widgets.isArray()) {
+            return;
+        }
+        for (JsonNode w : widgets) {
+            if ("chart".equals(w.path("type").asText())) {
+                String refId = w.path("refId").asText("").trim();
+                if (!refId.isBlank()) {
+                    out.add(refId);
+                }
+            }
+            if ("tab".equals(w.path("type").asText())) {
+                JsonNode tabs = w.path("config").path("tabs");
+                if (tabs.isArray()) {
+                    for (JsonNode tab : tabs) {
+                        collectLayoutChartRefIds(tab.path("widgets"), out);
+                    }
+                }
+            }
+        }
+    }
+
     private void validateChartWidgetsInArray(JsonNode widgets, Set<String> chartIds) {
         if (!widgets.isArray()) {
             return;
@@ -280,7 +321,11 @@ public class DashboardSupport {
     }
 
     public void validateNormalizedLayout(JsonNode layout) {
-        JsonNode widgets = layout.path("widgets");
+        validateFiltersInWidgets(layout.path("widgets"));
+        validateFiltersInWidgets(layout.path("mobile").path("widgets"));
+    }
+
+    private void validateFiltersInWidgets(JsonNode widgets) {
         if (!widgets.isArray()) {
             return;
         }
@@ -291,6 +336,14 @@ public class DashboardSupport {
                 String datasetId = config.path("datasetId").asText("").trim();
                 if (!datasetId.isBlank()) {
                     resourceAccessService.requireDatasetView(datasetId);
+                }
+            }
+            if ("tab".equals(w.path("type").asText())) {
+                JsonNode tabs = w.path("config").path("tabs");
+                if (tabs.isArray()) {
+                    for (JsonNode tab : tabs) {
+                        validateFiltersInWidgets(tab.path("widgets"));
+                    }
                 }
             }
         }

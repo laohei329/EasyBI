@@ -46,6 +46,12 @@ class UserAdminServiceTest {
     PasswordEncoder passwordEncoder;
     @Mock
     AdminGuardService adminGuardService;
+    @Mock
+    com.easybi.server.service.query.QueryCacheInvalidator queryCacheInvalidator;
+    @Mock
+    RefreshTokenService refreshTokenService;
+    @Mock
+    com.easybi.server.security.ActiveAccessTokenService activeAccessTokenService;
 
     @InjectMocks
     UserAdminService userAdminService;
@@ -63,7 +69,41 @@ class UserAdminServiceTest {
 
         verify(adminGuardService).ensureNotLastActiveAdmin("user-admin");
         verify(userMapper).updateById(user);
+        verify(refreshTokenService).revokeAllForUser("user-admin");
+        verify(activeAccessTokenService).invalidateUser("user-admin");
         assertEquals("disabled", user.getStatus());
+    }
+
+    @Test
+    void updatePasswordRevokesSessions() {
+        BiUser user = activeUser("user-2");
+        user.setUsername("bob");
+        when(userMapper.selectById("user-2")).thenReturn(user);
+        when(userContextService.currentUserId()).thenReturn("other-user");
+        when(roleMapper.findByUserId("user-2")).thenReturn(List.of());
+
+        userAdminService.update("user-2", new UserUpdateRequest(null, null, "new-secret-1", null));
+
+        verify(refreshTokenService).revokeAllForUser("user-2");
+        verify(activeAccessTokenService).invalidateUser("user-2");
+        verify(queryCacheInvalidator).evictByUser("user-2");
+    }
+
+    @Test
+    void createInvokesAdminRoleGuard() {
+        when(userMapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(null);
+        when(userContextService.currentUserId()).thenReturn("caller-1");
+        when(passwordEncoder.encode(any())).thenReturn("hash");
+
+        BiRole viewer = new BiRole();
+        viewer.setId(BuiltinRoles.VIEWER_ROLE_ID);
+        when(roleMapper.selectById(BuiltinRoles.VIEWER_ROLE_ID)).thenReturn(viewer);
+        when(roleMapper.findByUserId(any())).thenReturn(List.of(viewer));
+
+        userAdminService.create(new UserCreateRequest(
+                "newuser", "secret-password-1", null, List.of(BuiltinRoles.VIEWER_ROLE_ID)));
+
+        verify(adminGuardService).ensureCallerCanAssignAdminRole(any(), eq("caller-1"));
     }
 
     @Test

@@ -2,6 +2,7 @@
  * 根组件：路由、Ant Design 中文 locale、TanStack Query、登录守卫。
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { bindQueryClient } from './api/queryClientHolder';
 import axios from 'axios';
 import { ConfigProvider } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -42,6 +43,8 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+bindQueryClient(queryClient);
 
 function AuthRoot() {
   return (

@@ -11,6 +11,7 @@ import com.easybi.metadata.adapter.model.QueryResult;
 import com.easybi.query.BaseSqlResolver;
 import com.easybi.query.PermissionGuard;
 import com.easybi.query.SemanticResolver;
+import com.easybi.query.SqlExecutionGuard;
 import com.easybi.server.config.QueryProperties;
 import com.easybi.server.entity.BiDataSource;
 import com.easybi.server.entity.BiDataset;
@@ -19,6 +20,7 @@ import com.easybi.server.mapper.BiDataSourceMapper;
 import com.easybi.server.mapper.BiDatasetFieldMapper;
 import com.easybi.server.mapper.BiDatasetMapper;
 import com.easybi.server.mapper.BiDatasetRelationMapper;
+import com.easybi.server.security.DashboardAccessPolicy;
 import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.UserContextService;
 import com.easybi.server.service.query.AdHocQueryExecutor;
@@ -40,6 +42,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -78,6 +81,8 @@ class DatasetServiceSqlQueryTest {
     QueryCacheInvalidator queryCacheInvalidator;
     @Mock
     OperationAuditService operationAuditService;
+    @Mock
+    DashboardAccessPolicy dashboardAccessPolicy;
 
     private DatasetService service;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -111,7 +116,8 @@ class DatasetServiceSqlQueryTest {
                 userContextService,
                 queryCacheInvalidator,
                 operationAuditService,
-                new PermissionGuard());
+                new PermissionGuard(),
+                dashboardAccessPolicy);
     }
 
     @Test
@@ -167,68 +173,6 @@ class DatasetServiceSqlQueryTest {
     }
 
     @Test
-    void update_sqlQuery_clearsExistingPublishSafe() {
-        stubActiveSource("src-1");
-
-        BiDataset existing = new BiDataset();
-        existing.setId("ds-sql");
-        existing.setSourceId("src-1");
-        existing.setDatasetType("table");
-        existing.setPublishSafe(1);
-        existing.setQueryConfig("{\"schema\":\"easybi\",\"table\":\"orders\"}");
-        when(datasetMapper.selectById("ds-sql")).thenReturn(existing);
-
-        ObjectNode queryConfig = objectMapper.createObjectNode();
-        queryConfig.put("sql", "SELECT id FROM orders");
-        DatasetRequest request = new DatasetRequest(
-                "SQL DS",
-                "src-1",
-                "sql_query",
-                queryConfig,
-                null,
-                null,
-                null,
-                null,
-                null);
-
-        service.update("ds-sql", request);
-
-        ArgumentCaptor<BiDataset> saved = ArgumentCaptor.forClass(BiDataset.class);
-        verify(datasetMapper).updateById(saved.capture());
-        assertEquals(0, saved.getValue().getPublishSafe());
-        verify(operationAuditService).logOperation(
-                eq("dataset.customSql.update"),
-                eq("dataset"),
-                eq("ds-sql"),
-                anyString(),
-                eq(true),
-                eq(null),
-                any(),
-                any(),
-                any());
-    }
-
-    @Test
-    void create_rejectsPublishSafeOnSqlQuery() {
-        ObjectNode queryConfig = objectMapper.createObjectNode();
-        queryConfig.put("sql", "SELECT id FROM orders");
-        DatasetRequest request = new DatasetRequest(
-                "SQL DS",
-                "src-1",
-                "sql_query",
-                queryConfig,
-                null,
-                null,
-                true,
-                null,
-                null);
-
-        BizException ex = assertThrows(BizException.class, () -> service.create(request));
-        assertEquals(400, ex.getCode());
-        assertTrue(ex.getMessage().contains("publish_safe"));
-    }
-
-    @Test
     void create_rejectsInvalidSqlQueryAtSaveTime() {
         stubActiveSource("src-1");
         ObjectNode queryConfig = objectMapper.createObjectNode();
@@ -238,7 +182,6 @@ class DatasetServiceSqlQueryTest {
                 "src-1",
                 "sql_query",
                 queryConfig,
-                null,
                 null,
                 null,
                 null,
@@ -268,6 +211,79 @@ class DatasetServiceSqlQueryTest {
         verify(resourceAccessService).requireDatasetView("ds-1");
         verify(resourceAccessService).requireDataSourceView("src-1");
         verify(resourceAccessService, never()).requireDataSourceEdit("src-1");
+    }
+
+    @Test
+    void listFieldValues_appliesCascadeInClauseAndPassesExecutionGuard() {
+        stubDataset(
+                "ds-1",
+                "table",
+                "{\"schema\":\"public\",\"table\":\"orders\"}",
+                "src-1");
+        when(chartConfigValidationService.loadAllowedFieldNames("ds-1"))
+                .thenReturn(Set.of("region", "city"));
+        when(userContextService.skipRowLevel()).thenReturn(true);
+
+        ConnectionConfig conn = mysqlConnection();
+        when(configHelper.toConnectionConfig(eq("mysql"), any(), eq(10), eq(30_000))).thenReturn(conn);
+        when(adHocQueryExecutor.execute(eq("src-1"), eq(conn), any(), eq(QueryOptions.preview())))
+                .thenReturn(new QueryResult(List.of("city"), List.of(Map.of("city", "上海")), 2L));
+
+        service.listFieldValues("ds-1", "city", null, "region", null, List.of("华东", "华北"), null);
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(adHocQueryExecutor).execute(eq("src-1"), eq(conn), sqlCaptor.capture(), eq(QueryOptions.preview()));
+        String sql = sqlCaptor.getValue();
+        assertTrue(sql.contains("`region` IN ('华东', '华北')"));
+        assertDoesNotThrow(() -> SqlExecutionGuard.validateForExecution(sql));
+    }
+
+    @Test
+    void listFieldValues_appliesRowLevelFilterAndPassesExecutionGuard() throws Exception {
+        stubDataset(
+                "ds-1",
+                "table",
+                "{\"schema\":\"public\",\"table\":\"orders\"}",
+                "src-1");
+        when(chartConfigValidationService.loadAllowedFieldNames("ds-1"))
+                .thenReturn(Set.of("region", "city"));
+        when(userContextService.skipRowLevel()).thenReturn(false);
+        when(userContextService.currentDataScope()).thenReturn(objectMapper.readTree("""
+                {"logic":"and","rules":[{"field":"region","op":"eq","values":["华东"]}]}
+                """));
+
+        ConnectionConfig conn = mysqlConnection();
+        when(configHelper.toConnectionConfig(eq("mysql"), any(), eq(10), eq(30_000))).thenReturn(conn);
+        when(adHocQueryExecutor.execute(eq("src-1"), eq(conn), any(), eq(QueryOptions.preview())))
+                .thenReturn(new QueryResult(List.of("city"), List.of(Map.of("city", "上海")), 2L));
+
+        service.listFieldValues("ds-1", "city", null, null, null, null, null);
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(adHocQueryExecutor).execute(eq("src-1"), eq(conn), sqlCaptor.capture(), eq(QueryOptions.preview()));
+        String sql = sqlCaptor.getValue();
+        assertTrue(sql.contains("`region` = '华东'"));
+        assertDoesNotThrow(() -> SqlExecutionGuard.validateForExecution(sql));
+    }
+
+    @Test
+    void preview_sqlQueryWithBlockComment_passesExecutionGuard() {
+        stubDataset(
+                "ds-sql",
+                "sql_query",
+                "{\"sql\":\"SELECT id /* pk */, region FROM orders\"}",
+                "src-1");
+
+        ConnectionConfig conn = mysqlConnection();
+        when(configHelper.toConnectionConfig(eq("mysql"), any(), eq(10), eq(30_000))).thenReturn(conn);
+        when(adHocQueryExecutor.execute(eq("src-1"), eq(conn), any(), eq(QueryOptions.preview())))
+                .thenReturn(new QueryResult(List.of("region"), List.of(Map.of("region", "华东")), 3L));
+
+        service.preview("ds-sql");
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(adHocQueryExecutor).execute(eq("src-1"), eq(conn), sqlCaptor.capture(), eq(QueryOptions.preview()));
+        assertDoesNotThrow(() -> SqlExecutionGuard.validateForExecution(sqlCaptor.getValue()));
     }
 
     private void stubActiveSource(String sourceId) {

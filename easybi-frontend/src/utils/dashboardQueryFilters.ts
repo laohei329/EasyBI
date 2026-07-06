@@ -3,10 +3,16 @@ import type { DatasetField } from '../types/dataset';
 import type { ChartItem, DashboardLayout } from '../types/dashboard';
 import type { FilterConfig } from '../types/dashboard';
 import type { DrillStackEntry } from '../types/interaction';
-import { mergeDrillConfigOverrides } from './chartInteraction';
-import { linkageToChartFilters } from './linkageRules';
+import {
+  filterChartFiltersByScope,
+  resolveScopedChartIds,
+  resolveScopedFilterWidgetIds,
+  type DashboardQueryScopeOptions,
+} from './dashboardQueryScope';
 import { iterateFilterWidgets } from './dashboardLayoutUtils';
 import { hiddenWidgetIdsByTab } from './tabVisibility';
+import { mergeDrillConfigOverrides } from './chartInteraction';
+import { linkageToChartFilters } from './linkageRules';
 import { isDateRangeFilter, isRangeFilter } from './filterRangeUtils';
 
 export interface RuntimeFilter {
@@ -35,6 +41,10 @@ export interface DashboardQueryBody {
     chartType: import('../types/chart').ChartType;
     widgetId?: string;
   }>;
+  /** Tab 激活页签，服务端 layout scope 校验用 */
+  tabActiveKeys?: Record<string, string>;
+  viewportWidth?: number;
+  layoutMode?: 'desktop' | 'mobile';
 }
 
 export interface GlobalFilterInput {
@@ -69,13 +79,15 @@ function toRuntimeFilter(
   return { fieldName, op: 'eq', value };
 }
 
-/** 全局筛选器 → runtimeFilters（按 widgetId 匹配，空值忽略） */
+/** 全局筛选器 → runtimeFilters（按 widgetId 匹配，空值忽略；可选限定当前画布） */
 export function globalFiltersToRuntime(
   layout: DashboardLayout,
   values: GlobalFilterInput[],
+  scopedFilterWidgetIds?: Set<string>,
 ): RuntimeFilter[] {
   const out: RuntimeFilter[] = [];
   iterateFilterWidgets(layout, (w) => {
+    if (scopedFilterWidgetIds && !scopedFilterWidgetIds.has(w.id)) return;
     const cfg = (w.config ?? {}) as FilterConfig;
     const v = values.find((g) => g.widgetId === w.id);
     if (!v) return;
@@ -91,9 +103,11 @@ export function globalFiltersToRuntime(
 export function targetedFiltersToChartMap(
   layout: DashboardLayout,
   values: GlobalFilterInput[],
+  scopedFilterWidgetIds?: Set<string>,
 ): Record<string, RuntimeFilter[]> {
   const map: Record<string, RuntimeFilter[]> = {};
   iterateFilterWidgets(layout, (w) => {
+    if (scopedFilterWidgetIds && !scopedFilterWidgetIds.has(w.id)) return;
     const cfg = (w.config ?? {}) as FilterConfig;
     const v = values.find((g) => g.widgetId === w.id);
     if (!v) return;
@@ -117,12 +131,26 @@ export function buildDashboardQueryBody(
   drillStacks: Record<string, DrillStackEntry[]> = {},
   chartConfigOverrides?: Record<string, ChartConfig>,
   datasetFieldsByDatasetId?: Record<string, DatasetField[]>,
+  queryScope?: DashboardQueryScopeOptions,
 ): DashboardQueryBody {
-  const runtimeFilters = globalFiltersToRuntime(layout, globalFilterValues);
-  const chartFilters: Record<string, RuntimeFilter[]> = {
-    ...targetedFiltersToChartMap(layout, globalFilterValues),
-    ...linkageToChartFilters(layout, charts, linkage),
+  const scopedChartIds = queryScope
+    ? resolveScopedChartIds(layout, charts, queryScope)
+    : undefined;
+  const scopedFilterWidgetIds = queryScope
+    ? resolveScopedFilterWidgetIds(layout, queryScope)
+    : undefined;
+  const runtimeFilters = globalFiltersToRuntime(
+    layout,
+    globalFilterValues,
+    scopedFilterWidgetIds,
+  );
+  let chartFilters: Record<string, RuntimeFilter[]> = {
+    ...targetedFiltersToChartMap(layout, globalFilterValues, scopedFilterWidgetIds),
+    ...linkageToChartFilters(layout, charts, linkage, scopedChartIds),
   };
+  if (scopedChartIds) {
+    chartFilters = filterChartFiltersByScope(chartFilters, scopedChartIds) ?? {};
+  }
   const hasChartFilters = Object.keys(chartFilters).length > 0;
   const overrides = mergeDrillConfigOverrides(
     charts,
@@ -147,12 +175,17 @@ export function withVisibleWidgetIds(
   layout: DashboardLayout,
   charts: ChartItem[],
   tabActiveKeys: Record<string, string>,
+  queryScope: DashboardQueryScopeOptions = {},
 ): DashboardQueryBody {
-  const hidden = hiddenWidgetIdsByTab(layout, tabActiveKeys);
-  if (hidden.size === 0) return body;
-  const widgetIds = charts
-    .map((c) => c.widgetId)
-    .filter((id) => id && !hidden.has(id));
-  if (widgetIds.length === 0) return { ...body, widgetIds: [] };
-  return { ...body, widgetIds };
+  const scopeOpts = { tabActiveKeys, ...queryScope };
+  const scopedChartIds = resolveScopedChartIds(layout, charts, scopeOpts);
+  const visibleWidgetIds = charts
+    .filter((c) => c.widgetId && scopedChartIds.has(c.id))
+    .map((c) => c.widgetId!);
+  const allWidgetIds = charts.map((c) => c.widgetId).filter((id): id is string => !!id);
+  const hidden = hiddenWidgetIdsByTab(layout, tabActiveKeys, queryScope);
+
+  if (visibleWidgetIds.length === 0) return { ...body, widgetIds: [] };
+  if (hidden.size === 0 && visibleWidgetIds.length === allWidgetIds.length) return body;
+  return { ...body, widgetIds: visibleWidgetIds };
 }

@@ -64,4 +64,44 @@ describe('widgetLayoutScope', () => {
     const inner = next.widgets[0]?.config?.tabs?.[0]?.widgets?.[0];
     expect(inner?.x).toBe(1);
   });
+
+  it('finds widgets inside mobile tab panes', () => {
+    const mobileLayout: DashboardLayout = {
+      widgets: [],
+      mobile: {
+        widgets: [
+          {
+            id: 'm-tab',
+            type: 'tab',
+            x: 0,
+            y: 0,
+            w: 12,
+            h: 6,
+            config: {
+              tabs: [
+                {
+                  key: 'm1',
+                  label: 'M1',
+                  widgets: [{ id: 'm-inner', type: 'text', x: 0, y: 0, w: 2, h: 1 }],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    };
+    expect(findWidgetScope(mobileLayout, 'm-inner', 'mobile')).toEqual({
+      kind: 'tab',
+      tabWidgetId: 'm-tab',
+      tabKey: 'm1',
+    });
+  });
+
+  it('does not fall back to desktop when layoutMode is mobile', () => {
+    const layout: DashboardLayout = {
+      widgets: [{ id: 'd-only', type: 'text', x: 0, y: 0, w: 2, h: 1, config: { content: 'x' } }],
+      mobile: { widgets: [] },
+    };
+    expect(findWidgetScope(layout, 'd-only', 'mobile')).toBeNull();
+  });
 });

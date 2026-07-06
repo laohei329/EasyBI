@@ -90,10 +90,19 @@ describe('validateDashboard', () => {
     const layout: DashboardLayout = {
       widgets: [
         {
+          id: 'w1',
+          type: 'chart',
+          refId: 'c1',
+          x: 0,
+          y: 0,
+          w: 6,
+          h: 4,
+        },
+        {
           id: 'f1',
           type: 'filter',
           x: 0,
-          y: 0,
+          y: 4,
           w: 4,
           h: 2,
           config: {
@@ -168,8 +177,8 @@ describe('validateDashboard', () => {
           linkageOutput: [{ sourceWidgetId: 'w1', sourceFieldId: 'region', targetWidgetId: 'w2', targetFieldId: 'region' }] },
         { id: 'w2', type: 'chart', refId: 'c2', x: 6, y: 0, w: 6, h: 6,
           linkageOutput: [{ sourceWidgetId: 'w2', sourceFieldId: 'region', targetWidgetId: 'w1', targetFieldId: 'region' }] },
-        { id: 'tab1', type: 'tab', x: 0, y: 6, w: 12, h: 2,
-          config: { tabs: [{ key: 't1', label: '页1', widgetIds: ['missing'] }] } },
+        { id: 'f1', type: 'filter', x: 0, y: 6, w: 4, h: 2,
+          config: { fieldName: 'region', datasetId: 'ds1', targetChartIds: ['missing-chart'] } },
       ],
     };
     const issues = collectDashboardValidationIssues(charts, layout);

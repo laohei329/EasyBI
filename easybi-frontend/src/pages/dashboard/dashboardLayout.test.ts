@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChartItem, DashboardLayout } from '../../types/dashboard';
+import type { ChartItem, DashboardLayout, TabConfig } from '../../types/dashboard';
 import { syncLayoutWidgets } from './dashboardLayout';
 
 function chart(id: string, widgetId: string): ChartItem {
@@ -48,7 +48,6 @@ describe('syncLayoutWidgets', () => {
               {
                 key: 't1',
                 label: '页签',
-                widgetIds: ['w-nested'],
                 widgets: [
                   { id: 'w-nested', type: 'chart', refId: 'c-nested', x: 0, y: 0, w: 6, h: 4 },
                 ],
@@ -85,7 +84,6 @@ describe('syncLayoutWidgets', () => {
               {
                 key: 't1',
                 label: '页签',
-                widgetIds: ['w-tab'],
                 widgets: [
                   { id: 'w-tab', type: 'chart', refId: 'c-tab', x: 0, y: 0, w: 6, h: 4 },
                 ],
@@ -102,5 +100,58 @@ describe('syncLayoutWidgets', () => {
     const rootCharts = synced.widgets.filter((w) => w.type === 'chart');
     expect(rootCharts).toHaveLength(1);
     expect(rootCharts[0].refId).toBe('c-root');
+  });
+
+  it('syncs chart inside doubly nested tab', () => {
+    const layout: DashboardLayout = {
+      grid: { cols: 12, rowHeight: 30, compactType: 'vertical', margin: [8, 8] },
+      background: '#fff',
+      widgets: [
+        {
+          id: 'tab-outer',
+          type: 'tab',
+          x: 0,
+          y: 0,
+          w: 12,
+          h: 8,
+          config: {
+            tabs: [
+              {
+                key: 'p1',
+                label: 'P1',
+                widgets: [
+                  {
+                    id: 'tab-inner',
+                    type: 'tab',
+                    x: 0,
+                    y: 0,
+                    w: 12,
+                    h: 4,
+                    config: {
+                      tabs: [
+                        {
+                          key: 'c1',
+                          label: 'C1',
+                          widgets: [
+                            { id: 'w-old', type: 'chart', refId: 'c-deep', x: 0, y: 0, w: 6, h: 4 },
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const synced = syncLayoutWidgets(layout, [chart('c-deep', 'w-new')]);
+    const tabCfg = synced.widgets[0].config as TabConfig;
+    const innerTab = tabCfg.tabs?.[0]?.widgets?.[0];
+    const innerCfg = innerTab?.config as TabConfig | undefined;
+    const deep = innerCfg?.tabs?.[0]?.widgets?.[0];
+    expect(deep?.id).toBe('w-new');
+    expect(deep?.refId).toBe('c-deep');
   });
 });

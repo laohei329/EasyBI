@@ -1,10 +1,18 @@
-import type { ChartItem, DashboardLayout, DashboardWidget } from '../types/dashboard';
+import type { ChartItem, DashboardLayout, DashboardWidget, LinkageScope, LinkageRule } from '../types/dashboard';
 import { flattenLayoutWidgets } from './dashboardLayoutUtils';
 import type { LinkageFilter } from './dashboardQueryFilters';
 import type { RuntimeFilter } from './dashboardQueryFilters';
 
 export function normalizeLinkageFieldId(fieldId: string): string {
   return fieldId.startsWith('f-') ? fieldId.slice(2) : fieldId;
+}
+
+export function resolveLinkageScope(widget: DashboardWidget | undefined): LinkageScope {
+  return widget?.linkageScope === 'explicit' ? 'explicit' : 'all';
+}
+
+export function filterCompleteLinkageRules(raw: LinkageRule[] | undefined): LinkageRule[] {
+  return (raw ?? []).filter((r) => r?.targetWidgetId?.trim() && r?.sourceFieldId?.trim());
 }
 
 function widgetChartId(widget: DashboardWidget, charts: ChartItem[]): string | undefined {
@@ -58,7 +66,9 @@ export function linkageToChartFilters(
   layout: DashboardLayout,
   charts: ChartItem[],
   linkage: LinkageFilter | null,
+  scopedChartIds?: Set<string>,
 ): Record<string, RuntimeFilter[]> {
+  const keepChart = (chartId: string) => !scopedChartIds || scopedChartIds.has(chartId);
   if (!linkage?.value?.trim()) return {};
 
   const allWidgets = flattenLayoutWidgets(layout);
@@ -70,6 +80,11 @@ export function linkageToChartFilters(
   const rules = sourceWidget?.linkageOutput;
   const fieldName = linkage.fieldName;
   const value = linkage.value;
+  const scope = resolveLinkageScope(sourceWidget);
+
+  if (scope === 'explicit' && (!rules || rules.length === 0)) {
+    return {};
+  }
 
   if (rules && rules.length > 0) {
     const map: Record<string, RuntimeFilter[]> = {};
@@ -77,12 +92,8 @@ export function linkageToChartFilters(
       const srcField = normalizeLinkageFieldId(rule.sourceFieldId);
       if (srcField && fieldName && srcField !== fieldName) continue;
       const targetWidget = allWidgets.find((w) => w.id === rule.targetWidgetId);
-      const targetChartId = targetWidget
-        ? widgetChartId(targetWidget, charts)
-        : charts.find(
-            (c) => c.id === rule.targetWidgetId || c.widgetId === rule.targetWidgetId,
-          )?.id;
-      if (!targetChartId || targetChartId === linkage.sourceChartId) continue;
+      const targetChartId = targetWidget ? widgetChartId(targetWidget, charts) : undefined;
+      if (!targetChartId || targetChartId === linkage.sourceChartId || !keepChart(targetChartId)) continue;
       const targetField = normalizeLinkageFieldId(rule.targetFieldId || rule.sourceFieldId || fieldName);
       const rf: RuntimeFilter = { fieldName: targetField, op: 'eq', value };
       map[targetChartId] = [...(map[targetChartId] ?? []), rf];
@@ -90,10 +101,14 @@ export function linkageToChartFilters(
     return map;
   }
 
+  if (scope === 'explicit') {
+    return {};
+  }
+
   const map: Record<string, RuntimeFilter[]> = {};
   const rf: RuntimeFilter = { fieldName, op: 'eq', value };
   for (const c of charts) {
-    if (c.id === linkage.sourceChartId) continue;
+    if (c.id === linkage.sourceChartId || !keepChart(c.id)) continue;
     map[c.id] = [rf];
   }
   return map;

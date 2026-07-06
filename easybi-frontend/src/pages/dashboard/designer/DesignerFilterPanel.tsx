@@ -5,6 +5,7 @@ import { queryKeys } from '../../../api/queryKeys';
 import { fetchDataset } from '../../../api/dataset';
 import { useDashboardStore } from '../../../stores/useDashboardStore';
 import type { FilterConfig } from '../../../types/dashboard';
+import { flattenLayoutWidgetsForMode } from '../../../utils/dashboardLayoutUtils';
 import { resolveFilterDatasetId } from '../../../utils/filterDataset';
 import { validateFilterConfig, formatFilterConfigIssues, type FilterConfigIssue } from '../../../utils/validateFilterConfig';
 import DatasetFieldPanel from './DatasetFieldPanel';
@@ -56,6 +57,7 @@ export default function DesignerFilterPanel({
 }: Props) {
   const charts = useDashboardStore((s) => s.charts);
   const layoutConfig = useDashboardStore((s) => s.layoutConfig);
+  const layoutMode = useDashboardStore((s) => s.layoutMode);
   const updateWidgetConfig = useDashboardStore((s) => s.updateWidgetConfig);
   const removeWidget = useDashboardStore((s) => s.removeWidget);
   const [form] = Form.useForm<FilterDesignerFormValues>();
@@ -75,10 +77,16 @@ export default function DesignerFilterPanel({
     setConfigIssues(issues);
   };
 
-  const chartOptions = charts.map((c) => ({
-    value: c.id,
-    label: c.title ?? c.id,
-  }));
+  const chartOptions = useMemo(() => {
+    const onCanvas = new Set(
+      flattenLayoutWidgetsForMode(layoutConfig, layoutMode)
+        .filter((w) => w.type === 'chart')
+        .map((w) => w.id),
+    );
+    return charts
+      .filter((c) => c.widgetId && onCanvas.has(c.widgetId))
+      .map((c) => ({ value: c.id, label: c.title ?? c.id }));
+  }, [layoutConfig, layoutMode, charts]);
 
   const defaultDatasetId = charts.find((c) => c.datasetId)?.datasetId;
 
@@ -115,19 +123,18 @@ export default function DesignerFilterPanel({
   const fieldName = Form.useWatch('fieldName', form) as string | undefined;
   const cascadeParentId = Form.useWatch('cascadeParentId', form) as string | undefined;
 
-  const parentFilterOptions = useMemo(
-    () =>
-      layoutConfig.widgets
-        .filter((w) => w.type === 'filter' && w.id !== widgetId)
-        .map((w) => {
-          const fc = w.config as FilterConfig;
-          return {
-            value: w.id,
-            label: fc.label ?? fc.fieldName ?? w.id,
-          };
-        }),
-    [layoutConfig.widgets, widgetId],
-  );
+  const parentFilterOptions = useMemo(() => {
+    const options: { value: string; label: string }[] = [];
+    for (const w of flattenLayoutWidgetsForMode(layoutConfig, layoutMode)) {
+      if (w.type !== 'filter' || w.id === widgetId) continue;
+      const fc = w.config as FilterConfig;
+      options.push({
+        value: w.id,
+        label: fc.label ?? fc.fieldName ?? w.id,
+      });
+    }
+    return options;
+  }, [layoutConfig, layoutMode, widgetId]);
 
   const { data: dataset } = useQuery({
     queryKey: queryKeys.datasetFields(datasetId),
@@ -316,7 +323,7 @@ export default function DesignerFilterPanel({
         <Form.Item
           name="targetChartIds"
           label="影响图表"
-          tooltip="不选表示作用于本仪表盘全部图表"
+          tooltip="不选表示作用于当前画布内全部图表；值为 chartId"
         >
           <Checkbox.Group options={chartOptions} />
         </Form.Item>

@@ -25,7 +25,7 @@ public class RedisQueryCache implements QueryCache {
     private static final int UNLINK_BATCH = 500;
     private static final String INDEX_PREFIX = "easybi:query:index:";
     private static final Pattern KEY_PATTERN =
-            Pattern.compile("^easybi:query:ds:([^:]+):");
+            Pattern.compile("^easybi:query:u:([^:]+):ds:([^:]+):");
 
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
@@ -67,10 +67,43 @@ public class RedisQueryCache implements QueryCache {
         if (prefix == null || prefix.isBlank()) {
             return;
         }
+        if (isGlobalQueryPrefix(prefix)) {
+            evictAllIndexKeys();
+            evictByScan(prefix);
+            return;
+        }
         if (evictByIndex(prefix)) {
             return;
         }
         evictByScan(prefix);
+    }
+
+    private static boolean isGlobalQueryPrefix(String prefix) {
+        String normalized = prefix.endsWith("*")
+                ? prefix.substring(0, prefix.length() - 1)
+                : prefix;
+        return CacheKeyGenerator.queryPrefix().equals(normalized)
+                || normalized.equals(CacheKeyGenerator.queryPrefix().substring(0, CacheKeyGenerator.queryPrefix().length() - 1));
+    }
+
+    private void evictAllIndexKeys() {
+        ScanOptions options = ScanOptions.scanOptions()
+                .match(INDEX_PREFIX + "*")
+                .count(SCAN_COUNT)
+                .build();
+        List<String> batch = new ArrayList<>(UNLINK_BATCH);
+        try (Cursor<String> cursor = redis.scan(options)) {
+            while (cursor.hasNext()) {
+                batch.add(cursor.next());
+                if (batch.size() >= UNLINK_BATCH) {
+                    redis.unlink(batch);
+                    batch.clear();
+                }
+            }
+        }
+        if (!batch.isEmpty()) {
+            redis.unlink(batch);
+        }
     }
 
     private void indexKey(String key, int ttlSeconds) {
@@ -78,11 +111,17 @@ public class RedisQueryCache implements QueryCache {
         if (!matcher.find()) {
             return;
         }
-        String datasetId = matcher.group(1);
+        String userId = matcher.group(1);
+        String datasetId = matcher.group(2);
         Duration ttl = Duration.ofSeconds(Math.max(ttlSeconds + 60, ttlSeconds));
         String datasetIndex = datasetIndexKey(datasetId);
         redis.opsForSet().add(datasetIndex, key);
         redis.expire(datasetIndex, ttl);
+        if (userId != null && !userId.isBlank()) {
+            String userIndex = userIndexKey(userId);
+            redis.opsForSet().add(userIndex, key);
+            redis.expire(userIndex, ttl);
+        }
     }
 
     private boolean evictByIndex(String prefix) {
@@ -93,11 +132,30 @@ public class RedisQueryCache implements QueryCache {
         Set<String> keys = redis.opsForSet().members(indexKey);
         if (keys == null || keys.isEmpty()) {
             redis.delete(indexKey);
-            return true;
+            return false;
         }
-        unlinkInBatches(new ArrayList<>(keys));
+        List<String> keyList = new ArrayList<>(keys);
+        for (String key : keyList) {
+            removeKeyFromSecondaryIndexes(key, indexKey);
+        }
+        unlinkInBatches(keyList);
         redis.delete(indexKey);
         return true;
+    }
+
+    private void removeKeyFromSecondaryIndexes(String key, String primaryIndexKey) {
+        Matcher matcher = KEY_PATTERN.matcher(key);
+        if (!matcher.find()) {
+            return;
+        }
+        String userIndex = userIndexKey(matcher.group(1));
+        String datasetIndex = datasetIndexKey(matcher.group(2));
+        if (!userIndex.equals(primaryIndexKey)) {
+            redis.opsForSet().remove(userIndex, key);
+        }
+        if (!datasetIndex.equals(primaryIndexKey)) {
+            redis.opsForSet().remove(datasetIndex, key);
+        }
     }
 
     private String resolveIndexKey(String prefix) {
@@ -105,6 +163,18 @@ public class RedisQueryCache implements QueryCache {
         if (normalized.equals(CacheKeyGenerator.queryPrefix().substring(0, CacheKeyGenerator.queryPrefix().length() - 1))
                 || normalized.equals(CacheKeyGenerator.queryPrefix().replace(":", ""))) {
             return null;
+        }
+        if (normalized.startsWith("easybi:query:u:")) {
+            String afterUser = normalized.substring("easybi:query:u:".length());
+            if (afterUser.isBlank()) {
+                return null;
+            }
+            int colon = afterUser.indexOf(':');
+            String userId = colon >= 0 ? afterUser.substring(0, colon) : afterUser;
+            if (userId.isBlank()) {
+                return null;
+            }
+            return userIndexKey(userId);
         }
         if (!normalized.startsWith("easybi:query:ds:")) {
             return null;
@@ -121,17 +191,44 @@ public class RedisQueryCache implements QueryCache {
         return datasetIndexKey(datasetId);
     }
 
+    private static String userIndexKey(String userId) {
+        return INDEX_PREFIX + "u:" + userId;
+    }
+
     private static String datasetIndexKey(String datasetId) {
         return INDEX_PREFIX + "ds:" + datasetId;
     }
 
+    private String resolveScanPattern(String prefix) {
+        String normalized = prefix.endsWith("*") ? prefix.substring(0, prefix.length() - 1) : prefix;
+        if (normalized.startsWith("easybi:query:ds:")) {
+            String afterDs = normalized.substring("easybi:query:ds:".length());
+            if (!afterDs.isBlank()) {
+                int colon = afterDs.indexOf(':');
+                String datasetId = colon >= 0 ? afterDs.substring(0, colon) : afterDs;
+                if (!datasetId.isBlank()) {
+                    return CacheKeyGenerator.datasetScanPattern(datasetId);
+                }
+            }
+        }
+        if (isGlobalQueryPrefix(prefix)) {
+            return CacheKeyGenerator.queryPrefix() + "*";
+        }
+        return prefix.endsWith("*") ? prefix : prefix + "*";
+    }
+
     private void evictByScan(String prefix) {
-        String pattern = prefix.endsWith("*") ? prefix : prefix + "*";
+        String pattern = resolveScanPattern(prefix);
         ScanOptions options = ScanOptions.scanOptions().match(pattern).count(SCAN_COUNT).build();
         List<String> batch = new ArrayList<>(UNLINK_BATCH);
         try (Cursor<String> cursor = redis.scan(options)) {
             while (cursor.hasNext()) {
-                batch.add(cursor.next());
+                String key = cursor.next();
+                if (key.startsWith(INDEX_PREFIX)) {
+                    continue;
+                }
+                removeKeyFromAllIndexes(key);
+                batch.add(key);
                 if (batch.size() >= UNLINK_BATCH) {
                     unlinkInBatches(batch);
                     batch.clear();
@@ -141,6 +238,15 @@ public class RedisQueryCache implements QueryCache {
         if (!batch.isEmpty()) {
             unlinkInBatches(batch);
         }
+    }
+
+    private void removeKeyFromAllIndexes(String key) {
+        Matcher matcher = KEY_PATTERN.matcher(key);
+        if (!matcher.find()) {
+            return;
+        }
+        redis.opsForSet().remove(userIndexKey(matcher.group(1)), key);
+        redis.opsForSet().remove(datasetIndexKey(matcher.group(2)), key);
     }
 
     private void unlinkInBatches(List<String> keys) {

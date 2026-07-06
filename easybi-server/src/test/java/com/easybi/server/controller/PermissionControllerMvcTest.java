@@ -33,7 +33,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -85,6 +87,17 @@ class PermissionControllerMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.users[0].subjectId").value("u1"))
                 .andExpect(jsonPath("$.data.roles[0].subjectId").value("r1"));
+
+        verify(aclDirectoryService).requireListSubjectsAccess(null, null);
+    }
+
+    @Test
+    void listSubjects_forbiddenWithoutGlobalManage() throws Exception {
+        doThrow(new BizException(403, "Forbidden"))
+                .when(aclDirectoryService).requireListSubjectsAccess(null, null);
+
+        mockMvc.perform(get("/api/v1/permissions/subjects"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -97,6 +110,8 @@ class PermissionControllerMvcTest {
                         .param("resourceId", "d1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.roles[0].subjectId").value("r1"));
+
+        verify(aclDirectoryService).requireListSubjectsAccess("dashboard", "d1");
     }
 
     @Test

@@ -1,6 +1,5 @@
 package com.easybi.server.service.query;
 
-import com.easybi.common.constants.ChartTypes;
 import com.easybi.common.exception.BizException;
 import com.easybi.query.ChartQueryRequest;
 import com.easybi.query.ChartQueryResult;
@@ -19,7 +18,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.Set;
 
-/** 单图查询执行：认证与公开两种模式。 */
+/** 单图查询执行（需登录 + 数据集/数据源 ACL）。 */
 @Service
 public class ChartQueryExecutor {
 
@@ -59,7 +58,7 @@ public class ChartQueryExecutor {
     public ChartQueryResult execute(ChartQueryRequest request) {
         BiDataset dataset = resourceGuard.requireDataset(request.datasetId());
         resourceAccessService.requireDatasetView(request.datasetId());
-        resourceAccessService.requireDataSourceView(dataset.getSourceId());
+        resourceAccessService.requireDataSourceView(dataset.getSourceId(), request.datasetId());
         String userId = userContextService.currentUserId();
         BiDataSource source = resourceGuard.requireDataSource(dataset.getSourceId());
         Set<String> allowedFields = chartConfigValidation.validateAndGetAllowed(
@@ -71,31 +70,7 @@ public class ChartQueryExecutor {
                 userId,
                 allowedFields,
                 userContextService.currentDataScope(),
-                userContextService.skipRowLevel(),
-                false);
-    }
-
-    public ChartQueryResult executePublic(ChartQueryRequest request) {
-        String chartType = request.chartType();
-        if (chartType == null || !ChartTypes.PUBLIC_ALLOWED.contains(chartType)) {
-            throw new BizException(403, "Chart type not allowed on public dashboards: " + chartType);
-        }
-        BiDataset dataset = resourceGuard.requireDataset(request.datasetId());
-        if (!dataset.publishSafeEnabled()) {
-            throw new BizException(403, "Dataset not approved for public access");
-        }
-        BiDataSource source = resourceGuard.requireDataSource(dataset.getSourceId());
-        Set<String> allowedFields = chartConfigValidation.validateAndGetAllowed(
-                request.datasetId(), request.chartType(), request.chartConfig());
-        return runQuery(
-                request,
-                dataset,
-                source,
-                "__public__",
-                allowedFields,
-                null,
-                true,
-                true);
+                userContextService.skipRowLevel());
     }
 
     private ChartQueryResult runQuery(ChartQueryRequest request,
@@ -104,8 +79,7 @@ public class ChartQueryExecutor {
                                       String userId,
                                       Set<String> allowedFields,
                                       JsonNode dataScope,
-                                      boolean skipRowLevel,
-                                      boolean publicMode) {
+                                      boolean skipRowLevel) {
         JsonNode pool = parsePoolConfig(source);
         int maxPool = pool.path("maxPoolSize").asInt(10);
         try {
@@ -130,7 +104,7 @@ public class ChartQueryExecutor {
                         skipRowLevel,
                         resolveChartRowLimit(dataset));
                 chartQuerySupport.auditQuery(userId, request, result, null);
-                return publicMode ? result.withoutExecutedSql() : result;
+                return result;
             });
         } catch (BizException e) {
             chartQuerySupport.auditQuery(userId, request, null, e.getMessage());

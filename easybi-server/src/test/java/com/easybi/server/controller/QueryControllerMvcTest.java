@@ -170,7 +170,7 @@ class QueryControllerMvcTest {
 
     @Test
     void queryDashboard_withDraftCharts_requiresDashboardViewAtController() throws Exception {
-        when(dashboardQueryService.queryDashboard(any(), any(), any(), any(), any(), any()))
+        when(dashboardQueryService.queryDashboard(any(), any()))
                 .thenReturn(List.of());
 
         mockMvc.perform(post("/api/v1/query/dashboard/dash-1")
@@ -186,8 +186,7 @@ class QueryControllerMvcTest {
 
     @Test
     void queryDashboard_requiresDashboardView() throws Exception {
-        when(dashboardQueryService.queryDashboard(
-                eq("dash-1"), isNull(), isNull(), isNull(), isNull(), isNull()))
+        when(dashboardQueryService.queryDashboard(eq("dash-1"), isNull()))
                 .thenReturn(List.of(ChartQueryResult.success("c1", List.of(), List.of(), 5, false)));
 
         mockMvc.perform(post("/api/v1/query/dashboard/dash-1")
@@ -195,7 +194,6 @@ class QueryControllerMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].chartId").value("c1"));
 
-        verify(dashboardQueryService).queryDashboard(
-                eq("dash-1"), isNull(), isNull(), isNull(), isNull(), isNull());
+        verify(dashboardQueryService).queryDashboard(eq("dash-1"), isNull());
     }
 }

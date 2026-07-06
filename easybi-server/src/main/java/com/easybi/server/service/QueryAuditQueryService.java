@@ -8,7 +8,6 @@ import com.easybi.server.entity.BiQueryLog;
 import com.easybi.server.entity.BiUser;
 import com.easybi.server.mapper.BiQueryLogMapper;
 import com.easybi.server.mapper.BiUserMapper;
-import com.easybi.server.security.UserContextService;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -28,14 +27,11 @@ public class QueryAuditQueryService {
 
     private final BiQueryLogMapper queryLogMapper;
     private final BiUserMapper userMapper;
-    private final UserContextService userContextService;
 
     public QueryAuditQueryService(BiQueryLogMapper queryLogMapper,
-                                  BiUserMapper userMapper,
-                                  UserContextService userContextService) {
+                                  BiUserMapper userMapper) {
         this.queryLogMapper = queryLogMapper;
         this.userMapper = userMapper;
-        this.userContextService = userContextService;
     }
 
     public PageResult<QueryAuditEntry> listQueries(int page,
@@ -81,7 +77,7 @@ public class QueryAuditQueryService {
         Set<String> userIds = rows.stream()
                 .map(BiQueryLog::getUserId)
                 .filter(Objects::nonNull)
-                .filter(id -> !id.isBlank() && !"__public__".equals(id))
+                .filter(id -> !id.isBlank())
                 .collect(Collectors.toSet());
         if (userIds.isEmpty()) {
             return Map.of();
@@ -98,9 +94,7 @@ public class QueryAuditQueryService {
 
     private static QueryAuditEntry toEntry(BiQueryLog row, Map<String, String> usernames) {
         String userId = row.getUserId();
-        String username = "__public__".equals(userId)
-                ? "public"
-                : (userId != null ? usernames.get(userId) : null);
+        String username = userId != null ? usernames.get(userId) : null;
         return new QueryAuditEntry(
                 row.getId(),
                 userId,

@@ -262,6 +262,10 @@ export function renderFilterGridWidget(ctx: GridWidgetRenderContext) {
           widgetId={w.id}
           editable={ctx.editable}
           onFilterChange={ctx.onFilterChange}
+          fieldValuesLoader={ctx.fieldValuesLoader}
+          fieldValuesQueryKeyPrefix={ctx.fieldValuesQueryKeyPrefix}
+          filterQueryScope={ctx.filterQueryScope}
+          rootLayout={ctx.rootLayout}
         />
           </div>
         </div>

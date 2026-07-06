@@ -45,7 +45,9 @@ export type DesignerSliceData = {
     widgets: DashboardLayout['widgets'];
     scope?: import('../../utils/widgetLayoutScope').WidgetCanvasScope;
   } | null;
-  remoteLayoutConflict: { message: string } | null;
+  remoteLayoutConflict: { message: string; canPullRemote?: boolean } | null;
+  /** 409 布局冲突且图表未保存时阻断 auto-patch，防止覆盖服务端 layout */
+  layoutPatchBlocked: boolean;
 };
 
 export type LoadDashboardOptions = {
@@ -72,6 +74,8 @@ export interface DashboardDesignerState extends DesignerSliceData {
   bumpLayoutPatchEpoch: () => void;
   loadDashboard: (d: DashboardDetail, options?: LoadDashboardOptions) => void;
   switchDashboard: (d: DashboardDetail, options?: LoadDashboardOptions) => void;
+  syncRemoteLayoutAfterConflict: (d: DashboardDetail) => void;
+  pullRemoteLayoutAfterConflict: (d: DashboardDetail) => void;
   discardSliceCache: (id: string) => void;
   reset: () => void;
   setMeta: (name: string, description?: string) => void;
@@ -151,7 +155,7 @@ export interface DashboardDesignerState extends DesignerSliceData {
     widgetId: string,
     patch: {
       linkageOutput?: import('../../types/dashboard').LinkageRule[];
-      linkageInput?: import('../../types/dashboard').LinkageRule[];
+      linkageScope?: import('../../types/dashboard').LinkageScope;
     },
   ) => void;
   removeWidget: (widgetId: string) => void;
@@ -167,7 +171,12 @@ export interface DashboardDesignerState extends DesignerSliceData {
   ensureWidgetEditHistory: (widgetId: string) => void;
   setLinkageFilter: (filter: LinkageFilterState | null) => void;
   clearLinkage: () => void;
-  setDrillStack: (chartId: string, stack: DrillStackEntry[]) => void;
+  setDrillStack: (
+    chartId: string,
+    stackOrUpdater:
+      | DrillStackEntry[]
+      | ((prev: DrillStackEntry[]) => DrillStackEntry[]),
+  ) => void;
   popDrillStack: (chartId: string, depth: number) => void;
   clearDrillStack: (chartId: string) => void;
   undo: () => void;

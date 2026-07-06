@@ -17,12 +17,12 @@
 
 | 版本 | 内容 |
 |------|------|
-| **V1** | 基线 schema + 默认角色（admin 含 `user:manage` / `role:manage`）+ 演示数据（`demo_orders` 含 KPI 同环比锚定数据、种子仪表盘「销售概览」**默认未发布**；含幂等取消公开 UPDATE）；`bi_resource_permission` 含 `(resource_type, resource_id, subject_type, subject_id)` 唯一索引 |
+| **V1** | 基线 schema + 默认角色（admin 含 `user:manage` / `role:manage`）+ 演示数据（`demo_orders` 含 KPI 同环比锚定数据、种子仪表盘「销售概览」**默认未发布**；含幂等取消公开 UPDATE）；`bi_resource_permission` 含 `(resource_type, resource_id, subject_type, subject_id)` 唯一索引；`bi_dashboard_version` 含 `(dashboard_id, version)` 唯一索引；`publish_token` 明文 32 hex → SHA-256 hex 幂等迁移（PostgreSQL 含 `CREATE EXTENSION IF NOT EXISTS pgcrypto`） |
 
 `bi_query_log` 在 V1 中已包含 `row_limit`、`truncated`（原 V5 已并入 DDL）。演示图表类型为 `table`（无 `group_table` 迁移步骤）。
 
-> **v1.12 合并说明**：原 V1～V5 已合并为单一 **V1**；用户/角色管理权限已写入 V1 admin 种子（无独立 V2）。新库只需跑一次 V1。  
-> 曾跑过旧 V1～V5、或已执行过独立 V2 KPI 种子的本地库请 `.\scripts\reset-local-db.ps1` 后重新 `.\scripts\init-db.ps1`（会清空 `flyway_schema_history`）。
+> **v1.12 合并说明**：原 V1～V5 已合并为单一 **V1**；`uk_dashboard_version` 与 `publish_token` 哈希迁移亦已并入 V1（无独立 V2/V3 脚本）。新库只需跑一次 V1。  
+> 曾跑过旧多版本迁移、或本地 `flyway_schema_history` 含 V2/V3 的库请 `.\scripts\reset-local-db.ps1` 后重新 `.\scripts\init-db.ps1`。
 
 ### 演示账号（仅 dev）
 
@@ -33,7 +33,7 @@
 
 **生产**：无内置管理员，须通过 SQL 或后续用户管理 API 自行创建。
 
-**演示公开页（仅 dev）**：V1 种子仪表盘默认未发布；**dev** 下 `DevDemoDashboardPublishBootstrap` 启动时自动生成随机 `publish_token` 并匿名发布。**prod** 下 `ProdDemoDashboardGuard` 若检测到演示盘仍发布则自动取消发布。
+**演示公开页（仅 dev）**：V1 种子仪表盘默认未发布；**dev** 下 `DevDemoDashboardPublishBootstrap` 启动时自动生成随机 `publish_token` 并发布（访问仍须登录）。**prod** 下 `ProdDemoDashboardGuard` 若检测到演示盘仍发布则自动取消发布。
 
 ---
 
@@ -114,7 +114,7 @@ METADATA_JDBC_DRIVER=oracle.jdbc.OracleDriver
 METADATA_JDBC_USER=easybi
 ```
 
-需 **预先创建用户并授权**（Flyway DDL）；dev 不会自动建库。可参考 `sql/oracle-create-user.sql`。  
+需 **预先创建用户并授权**（Flyway DDL）；dev 不会自动建库。Oracle 建库步骤见 `scripts/init-db.ps1` 提示。  
 Oracle 驱动 `ojdbc11` 为 optional 依赖，打包时需包含对应 JDBC 驱动 JAR。
 
 ---
@@ -138,7 +138,8 @@ Oracle 驱动 `ojdbc11` 为 optional 依赖，打包时需包含对应 JDBC 驱�
 
 ## 新增 DDL
 
-**已发布环境只追加** `db/migration/<vendor>/V2__*.sql` 及更高版本；**勿修改**已执行 V1 的 checksum。
+**已发布环境只追加** `db/migration/<vendor>/V2__*.sql` 及更高版本；**勿修改**已执行 V1 的 checksum。  
+当前仓库基线仅 **V1**（DDL + 演示 + 幂等数据补丁均已并入）；新环境勿再提交与 V1 重复的 V2 脚本。
 
 ---
 

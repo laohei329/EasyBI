@@ -16,6 +16,8 @@ import com.easybi.server.mapper.UserRoleAssignment;
 import com.easybi.server.security.AdminGuardService;
 import com.easybi.server.security.SeedCredentials;
 import com.easybi.server.security.UserContextService;
+import com.easybi.server.security.ActiveAccessTokenService;
+import com.easybi.server.service.query.QueryCacheInvalidator;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,19 +40,28 @@ public class UserAdminService {
     private final UserContextService userContextService;
     private final PasswordEncoder passwordEncoder;
     private final AdminGuardService adminGuardService;
+    private final QueryCacheInvalidator queryCacheInvalidator;
+    private final RefreshTokenService refreshTokenService;
+    private final ActiveAccessTokenService activeAccessTokenService;
 
     public UserAdminService(BiUserMapper userMapper,
                             BiRoleMapper roleMapper,
                             BiUserRoleMapper userRoleMapper,
                             UserContextService userContextService,
                             PasswordEncoder passwordEncoder,
-                            AdminGuardService adminGuardService) {
+                            AdminGuardService adminGuardService,
+                            QueryCacheInvalidator queryCacheInvalidator,
+                            RefreshTokenService refreshTokenService,
+                            ActiveAccessTokenService activeAccessTokenService) {
         this.userMapper = userMapper;
         this.roleMapper = roleMapper;
         this.userRoleMapper = userRoleMapper;
         this.userContextService = userContextService;
         this.passwordEncoder = passwordEncoder;
         this.adminGuardService = adminGuardService;
+        this.queryCacheInvalidator = queryCacheInvalidator;
+        this.refreshTokenService = refreshTokenService;
+        this.activeAccessTokenService = activeAccessTokenService;
     }
 
     public List<UserResponse> list() {
@@ -85,6 +96,7 @@ public class UserAdminService {
         assertUsernameAvailable(username, null);
         rejectSeedPassword(request.password());
         List<BiRole> roles = resolveRoles(request.roleIds());
+        adminGuardService.ensureCallerCanAssignAdminRole(roles, userContextService.currentUserId());
 
         String userId = UUID.randomUUID().toString();
         BiUser user = new BiUser();
@@ -107,25 +119,38 @@ public class UserAdminService {
         if (request.displayName() != null) {
             user.setDisplayName(resolveDisplayName(user.getUsername(), request.displayName()));
         }
+        boolean statusDisabled = false;
         if (request.status() != null && !request.status().isBlank()) {
             String status = request.status().trim().toLowerCase();
             if (!"active".equals(status) && !"disabled".equals(status)) {
                 throw new BizException(400, "status must be active or disabled");
             }
             adminGuardService.ensureActiveAdminIfDisabling(id, status);
+            if ("disabled".equals(status)) {
+                statusDisabled = true;
+            }
             user.setStatus(status);
         }
+        boolean passwordChanged = false;
         if (request.password() != null && !request.password().isBlank()) {
             rejectSeedPassword(request.password());
             user.setPasswordHash(passwordEncoder.encode(request.password()));
+            passwordChanged = true;
         }
         userMapper.updateById(user);
 
+        boolean rolesChanged = false;
         if (request.roleIds() != null) {
             List<BiRole> roles = resolveRoles(request.roleIds());
+            adminGuardService.ensureCallerCanAssignAdminRole(roles, userContextService.currentUserId());
             adminGuardService.ensureAdminRoleRetained(user.getId(), roles);
             userRoleMapper.deleteByUserId(user.getId());
             bindRoles(user.getId(), roles);
+            rolesChanged = true;
+        }
+        if (passwordChanged || rolesChanged || statusDisabled) {
+            revokeUserSessions(id);
+            queryCacheInvalidator.evictByUser(id);
         }
         return toResponse(requireUser(id));
     }
@@ -138,6 +163,13 @@ public class UserAdminService {
         adminGuardService.ensureNotLastActiveAdmin(id);
         user.setStatus("disabled");
         userMapper.updateById(user);
+        revokeUserSessions(id);
+        queryCacheInvalidator.evictByUser(id);
+    }
+
+    private void revokeUserSessions(String userId) {
+        refreshTokenService.revokeAllForUser(userId);
+        activeAccessTokenService.invalidateUser(userId);
     }
 
     private void rejectSeedPassword(String plainPassword) {
