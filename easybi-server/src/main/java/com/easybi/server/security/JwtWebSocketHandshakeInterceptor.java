@@ -32,6 +32,7 @@ public class JwtWebSocketHandshakeInterceptor implements HandshakeInterceptor {
     public static final String SESSION_USER_KEY = "user";
     public static final String SESSION_PUBLISH_TOKEN_KEY = "publishToken";
     public static final String SESSION_PUBLIC_DASHBOARD_ID_KEY = "publicDashboardId";
+    public static final String SESSION_CLIENT_IP_KEY = "clientIp";
 
     private static final Logger log = LoggerFactory.getLogger(JwtWebSocketHandshakeInterceptor.class);
 
@@ -72,6 +73,7 @@ public class JwtWebSocketHandshakeInterceptor implements HandshakeInterceptor {
         }
         var httpRequest = servletRequest.getServletRequest();
         String clientIp = clientIpResolver.resolve(httpRequest);
+        attributes.put(SESSION_CLIENT_IP_KEY, clientIp);
         String publishToken = httpRequest.getParameter("publishToken");
         String rateKey = publishToken != null && !publishToken.isBlank()
                 ? clientIp + ":ws:" + publishToken.trim()
@@ -89,12 +91,12 @@ public class JwtWebSocketHandshakeInterceptor implements HandshakeInterceptor {
                 return false;
             }
             if (publishTokenParam != null) {
-                return attachPublishToken(publishTokenParam, clientIp, attributes);
+                return attachPublishToken(publishTokenParam, clientIp, httpRequest, attributes);
             }
             return true;
         }
         if (publishTokenParam != null) {
-            return attachPublishToken(publishTokenParam, clientIp, attributes);
+            return attachPublishToken(publishTokenParam, clientIp, httpRequest, attributes);
         }
         return false;
     }
@@ -122,9 +124,14 @@ public class JwtWebSocketHandshakeInterceptor implements HandshakeInterceptor {
         }
     }
 
-    private boolean attachPublishToken(String publishToken, String clientIp, Map<String, Object> attributes) {
+    private boolean attachPublishToken(
+            String publishToken,
+            String clientIp,
+            jakarta.servlet.http.HttpServletRequest httpRequest,
+            Map<String, Object> attributes) {
         try {
             BiDashboard dashboard = publishedDashboardAccess.requireByPublishToken(publishToken, clientIp);
+            PublishedDashboardRequestContext.bind(httpRequest, dashboard.getId());
             Object userObj = attributes.get(SESSION_USER_KEY);
             if (userObj instanceof EasyBiUserDetails user) {
                 runAs(user, () -> publishedDashboardQueryService.requirePublishedMetadataAccess(dashboard));

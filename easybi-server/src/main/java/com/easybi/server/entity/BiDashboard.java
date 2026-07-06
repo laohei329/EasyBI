@@ -18,7 +18,6 @@ public class BiDashboard {
     private Integer isPublished;
     private String publishToken;
     private LocalDateTime publishTokenExpiresAt;
-    private String publishConfig;
     private String publishUrl;
     private String permissionType;
     private Integer version;
@@ -98,14 +97,6 @@ public class BiDashboard {
 
     public void setPublishTokenExpiresAt(LocalDateTime publishTokenExpiresAt) {
         this.publishTokenExpiresAt = publishTokenExpiresAt;
-    }
-
-    public String getPublishConfig() {
-        return publishConfig;
-    }
-
-    public void setPublishConfig(String publishConfig) {
-        this.publishConfig = publishConfig;
     }
 
     public String getPublishUrl() {

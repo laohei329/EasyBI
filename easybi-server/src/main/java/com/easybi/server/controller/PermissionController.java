@@ -11,6 +11,7 @@ import com.easybi.server.dto.ResourcePermissionRequest;
 import com.easybi.server.dto.ResourcePermissionResponse;
 
 import com.easybi.server.security.RequireAclManage;
+import com.easybi.server.security.RequireAclSubjectsList;
 
 import com.easybi.server.service.AclDirectoryService;
 
@@ -53,6 +54,7 @@ public class PermissionController {
 
 
     @GetMapping("/subjects")
+    @RequireAclSubjectsList
     public R<AclSubjectsResponse> listSubjects(
             @RequestParam(required = false) String resourceType,
             @RequestParam(required = false) String resourceId) {

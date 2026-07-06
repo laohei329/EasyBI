@@ -6,6 +6,12 @@ import { countFilledMeasures } from './chartTypeRequirements';
 import type { DrillStackEntry } from '../types/interaction';
 import type { DashboardQueryBody } from './dashboardQueryFilters';
 import {
+  filterChartFiltersByScope,
+  filterRecordByChartIds,
+  resolveScopedChartIds,
+} from './dashboardQueryScope';
+import { flattenLayoutWidgets } from './dashboardLayoutUtils';
+import {
   buildDashboardQueryBody,
   type GlobalFilterInput,
   type LinkageFilter,
@@ -25,15 +31,6 @@ export function toDraftChartConfig(chart: ChartItem): ChartConfig {
     );
   }
   return normalized;
-}
-
-function filterRecordByChartIds<T>(record: Record<string, T> | undefined, ids: Set<string>) {
-  if (!record) return undefined;
-  const next: Record<string, T> = {};
-  for (const [id, value] of Object.entries(record)) {
-    if (ids.has(id)) next[id] = value;
-  }
-  return Object.keys(next).length ? next : undefined;
 }
 
 /** 配置不完整占位结果：不发 API，由设计器表单提示驱动预览 */
@@ -70,15 +67,25 @@ export function applyDesignerQueryScope(
   layout: DashboardLayout,
   charts: ChartItem[],
   tabActiveKeys: Record<string, string>,
+  layoutMode: 'desktop' | 'mobile' = 'desktop',
 ): DashboardQueryBody {
-  const hidden = hiddenWidgetIdsByTab(layout, tabActiveKeys);
+  const hidden = hiddenWidgetIdsByTab(layout, tabActiveKeys, { layoutMode });
   const scoped = charts.filter((c) => {
     if (!isChartConfigQueryable(c)) return false;
     if (c.widgetId && hidden.has(c.widgetId)) return false;
     return true;
   });
-  const scopedIds = new Set(scoped.map((c) => c.id));
-  const widgetIds = scoped.map((c) => c.widgetId).filter((id): id is string => !!id);
+  const scopedChartIds = resolveScopedChartIds(layout, charts, {
+    tabActiveKeys,
+    layoutMode,
+  });
+  const scopedIds = new Set(
+    scoped.filter((c) => scopedChartIds.has(c.id)).map((c) => c.id),
+  );
+  const widgetIds = scoped
+    .filter((c) => scopedIds.has(c.id))
+    .map((c) => c.widgetId)
+    .filter((id): id is string => !!id);
 
   let nextWidgetIds: string[] | undefined;
   if (scoped.length === 0) {
@@ -90,6 +97,9 @@ export function applyDesignerQueryScope(
   return {
     ...body,
     widgetIds: nextWidgetIds,
+    tabActiveKeys,
+    layoutMode,
+    chartFilters: filterChartFiltersByScope(body.chartFilters, scopedIds),
     chartConfigOverrides: filterRecordByChartIds(body.chartConfigOverrides, scopedIds),
     draftCharts: body.draftCharts?.filter((d) => scopedIds.has(d.chartId)),
   };
@@ -103,6 +113,8 @@ export function buildDesignerDashboardQuery(
   linkage: LinkageFilter | null,
   drillStacks: Record<string, DrillStackEntry[]> = {},
   datasetFieldsByDatasetId?: Record<string, DatasetField[]>,
+  layoutMode: 'desktop' | 'mobile' = 'desktop',
+  tabActiveKeys: Record<string, string> = {},
 ): DashboardQueryBody & { chartConfigOverrides: Record<string, ChartConfig> } {
   const queryableCharts = charts.filter((c) => isChartConfigQueryable(c));
   const draftOverrides: Record<string, ChartConfig> = {};
@@ -117,6 +129,7 @@ export function buildDesignerDashboardQuery(
     drillStacks,
     draftOverrides,
     datasetFieldsByDatasetId,
+    { layoutMode, tabActiveKeys },
   );
   const draftCharts = queryableCharts.map((c) => ({
     chartId: c.id,
@@ -134,12 +147,13 @@ export function buildDesignerDashboardQuery(
 /** 预览 contextKey：含筛选器 target、联动等 layout 配置（非仅 widget 数量） */
 export function layoutPreviewSnapshot(layout: DashboardLayout): string {
   return JSON.stringify(
-    layout.widgets.map((w) => ({
+    flattenLayoutWidgets(layout).map((w) => ({
       id: w.id,
       type: w.type,
       refId: w.refId,
       config: w.config,
       linkageOutput: w.linkageOutput,
+      linkageScope: w.linkageScope,
     })),
   );
 }

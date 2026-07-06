@@ -24,6 +24,7 @@ import {
   getScopedWidgets,
   mapScopedWidgets,
   resolvePrimaryScope,
+  findWidgetScope,
   type WidgetCanvasScope,
 } from '../../utils/widgetLayoutScope';
 
@@ -108,6 +109,7 @@ export function createSelectionActions(set: DashboardSetState, get: DashboardGet
           }
           return { ...w, x: Math.max(0, w.x + dx), y: Math.max(0, w.y + dy) };
         }),
+        mode,
       );
 
       set({
@@ -126,7 +128,7 @@ export function createSelectionActions(set: DashboardSetState, get: DashboardGet
       const mode = get().layoutMode;
       const scope =
         resolvePrimaryScope(layoutConfig, [...ids], mode) ?? defaultScope(mode);
-      const widgets = getScopedWidgets(layoutConfig, scope).filter((w) => ids.has(w.id));
+      const widgets = getScopedWidgets(layoutConfig, scope, mode).filter((w) => ids.has(w.id));
       set({ widgetClipboard: { widgets: structuredClone(widgets), scope } });
     },
 
@@ -145,7 +147,7 @@ export function createSelectionActions(set: DashboardSetState, get: DashboardGet
         freeMode ? { gridOffset: 1, freeOffsetPx: FREE_PASTE_OFFSET_PX } : 1,
       );
 
-      const current = getScopedWidgets(layoutConfig, scope);
+      const current = getScopedWidgets(layoutConfig, scope, mode);
       let merged = [...current, ...newWidgets];
       merged = merged.map((w) =>
         freeMode && w.free ? syncWidgetFreeGrid(w, layoutConfig, canvasWidth) : w,
@@ -154,9 +156,9 @@ export function createSelectionActions(set: DashboardSetState, get: DashboardGet
         merged = reorderWidgetZIndex(merged, new Set(newWidgets.map((w) => w.id)), 'front');
       }
 
-      let nextLayout = mapScopedWidgets(layoutConfig, scope, () => merged);
+      let nextLayout = mapScopedWidgets(layoutConfig, scope, () => merged, mode);
       const allCharts = [...get().charts, ...newCharts];
-      if (scope.kind === 'root') {
+      if (newCharts.length > 0) {
         nextLayout = syncLayoutWidgets(nextLayout, allCharts);
       }
 
@@ -190,6 +192,7 @@ export function createSelectionActions(set: DashboardSetState, get: DashboardGet
         reorderWidgetZIndex(widgets, ids, position).map((w) =>
           w.free ? syncWidgetFreeGrid(w, layoutConfig, canvasWidth) : w,
         ),
+        mode,
       );
 
       set({
@@ -201,7 +204,23 @@ export function createSelectionActions(set: DashboardSetState, get: DashboardGet
       });
     },
 
-    setLayoutMode: (mode: 'desktop' | 'mobile') => set({ layoutMode: mode }),
+    setLayoutMode: (mode: 'desktop' | 'mobile') => {
+      const layoutConfig = get().layoutConfig;
+      const idList = get().selectedWidgetIds.length
+        ? get().selectedWidgetIds
+        : get().selectedWidgetId
+          ? [get().selectedWidgetId]
+          : [];
+      const kept = idList.filter((id) => findWidgetScope(layoutConfig, id, mode));
+      set({
+        layoutMode: mode,
+        selectedWidgetIds: kept,
+        selectedWidgetId: kept[0] ?? null,
+        linkageFilter: null,
+        linkageHighlight: null,
+        drillStacks: {},
+      });
+    },
 
     setGridCompactType: (compactType: 'vertical' | 'horizontal' | null) => {
       const layoutConfig = get().layoutConfig;
@@ -295,6 +314,7 @@ export function createSelectionActions(set: DashboardSetState, get: DashboardGet
           }
           return syncWidgetFreeGrid({ ...w, free }, layoutConfig, canvasWidth);
         }),
+        mode,
       );
 
       set({
@@ -365,7 +385,7 @@ export function createSelectionActions(set: DashboardSetState, get: DashboardGet
           }
           return syncWidgetFreeGrid({ ...w, free }, layoutConfig, canvasWidth);
         });
-      });
+      }, mode);
 
       set({
         history: h,
@@ -393,6 +413,7 @@ export function createSelectionActions(set: DashboardSetState, get: DashboardGet
 
       const nextLayout = mapScopedWidgets(layoutConfig, scope, (widgets) =>
         widgets.map((w) => (ids.has(w.id) ? { ...w, groupId } : w)),
+        mode,
       );
 
       set({

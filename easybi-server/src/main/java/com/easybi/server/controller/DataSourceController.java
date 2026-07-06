@@ -53,7 +53,7 @@ public class DataSourceController {
     }
 
     @DeleteMapping("/{id}")
-    @RequirePermission(Permissions.DATASOURCE_VIEW)
+    @RequirePermission(Permissions.DATASOURCE_MANAGE)
     public R<Void> delete(@PathVariable("id") String id) {
         dataSourceService.delete(id);
         return R.ok(null);
@@ -66,7 +66,7 @@ public class DataSourceController {
     }
 
     @PostMapping("/{id}/test")
-    @RequirePermission(Permissions.DATASOURCE_MANAGE)
+    @RequirePermission(Permissions.DATASOURCE_VIEW)
     public R<ConnectionTestResult> testExisting(@PathVariable("id") String id) {
         return R.ok(dataSourceService.testExisting(id));
     }

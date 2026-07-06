@@ -12,7 +12,6 @@ import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.UserContextService;
 import com.easybi.server.realtime.DashboardEventPublisher;
 import com.easybi.server.service.dashboard.DashboardCrudService;
-import com.easybi.server.service.dashboard.DashboardPublishService;
 import com.easybi.server.service.dashboard.DashboardSupport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -56,8 +55,6 @@ class DashboardLayoutPatchTest {
     com.easybi.server.service.query.QueryCacheInvalidator queryCacheInvalidator;
     @Mock
     DashboardAccessPolicy dashboardAccessPolicy;
-    @Mock
-    DashboardPublishService publishService;
 
     DashboardSupport support;
     DashboardCrudService crudService;
@@ -66,10 +63,10 @@ class DashboardLayoutPatchTest {
     void setUp() {
         support = new DashboardSupport(
                 dashboardMapper, chartMapper, versionMapper, objectMapper,
-                chartConfigValidation, resourceAccessService, userContextService, dashboardEventPublisher);
+                chartConfigValidation, resourceAccessService, dashboardEventPublisher);
         crudService = new DashboardCrudService(
                 support, dashboardAccessPolicy, userContextService,
-                publishedDashboardAccess, queryCacheInvalidator, publishService);
+                queryCacheInvalidator);
     }
 
     @Test

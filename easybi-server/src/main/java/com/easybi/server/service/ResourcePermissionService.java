@@ -10,12 +10,14 @@ import com.easybi.server.entity.BiUser;
 import com.easybi.server.mapper.BiResourcePermissionMapper;
 import com.easybi.server.mapper.BiRoleMapper;
 import com.easybi.server.mapper.BiUserMapper;
+import com.easybi.server.mapper.BiUserRoleMapper;
 import com.easybi.server.audit.Audited;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.security.EasyBiUserDetails;
 import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.ResourceGuard;
 import com.easybi.server.security.UserContextService;
+import com.easybi.server.service.query.QueryCacheInvalidator;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,19 +39,25 @@ public class ResourcePermissionService {
     private final ResourceAccessService resourceAccessService;
     private final BiUserMapper userMapper;
     private final BiRoleMapper roleMapper;
+    private final BiUserRoleMapper userRoleMapper;
+    private final QueryCacheInvalidator queryCacheInvalidator;
 
     public ResourcePermissionService(BiResourcePermissionMapper permissionMapper,
                                      UserContextService userContextService,
                                      ResourceGuard resourceGuard,
                                      ResourceAccessService resourceAccessService,
                                      BiUserMapper userMapper,
-                                     BiRoleMapper roleMapper) {
+                                     BiRoleMapper roleMapper,
+                                     BiUserRoleMapper userRoleMapper,
+                                     QueryCacheInvalidator queryCacheInvalidator) {
         this.permissionMapper = permissionMapper;
         this.userContextService = userContextService;
         this.resourceGuard = resourceGuard;
         this.resourceAccessService = resourceAccessService;
         this.userMapper = userMapper;
         this.roleMapper = roleMapper;
+        this.userRoleMapper = userRoleMapper;
+        this.queryCacheInvalidator = queryCacheInvalidator;
     }
 
     public List<ResourcePermissionResponse> list(String resourceType, String resourceId) {
@@ -86,6 +94,7 @@ public class ResourcePermissionService {
         if (existing != null) {
             existing.setPermission(permission);
             permissionMapper.updateById(existing);
+            evictQueryCacheForSubject(subjectType, request.subjectId().trim());
             return new ResourcePermissionResponse(
                     existing.getId(), existing.getResourceType(), existing.getResourceId(),
                     existing.getSubjectType(), existing.getSubjectId(), existing.getPermission(), existing.getCreatedAt());
@@ -99,21 +108,35 @@ public class ResourcePermissionService {
         entity.setPermission(permission);
         entity.setCreatedAt(LocalDateTime.now());
         permissionMapper.insert(entity);
+        evictQueryCacheForSubject(subjectType, request.subjectId().trim());
         return new ResourcePermissionResponse(
                 entity.getId(), entity.getResourceType(), entity.getResourceId(),
                 entity.getSubjectType(), entity.getSubjectId(), entity.getPermission(), entity.getCreatedAt());
     }
 
+    @Transactional
+    @Audited(action = "permission.revoke", resourceType = "#perm.resourceType", resourceId = "#perm.resourceId")
     public void revoke(String id) {
         BiResourcePermission perm = requirePermission(id);
         requireCallerCanManageResource(perm.getResourceType(), perm.getResourceId());
-        revoke(perm);
+        permissionMapper.deleteById(perm.getId());
+        evictQueryCacheForSubject(perm.getSubjectType(), perm.getSubjectId());
     }
 
-    @Transactional
-    @Audited(action = "permission.revoke", resourceType = "#perm.resourceType", resourceId = "#perm.resourceId")
-    public void revoke(BiResourcePermission perm) {
-        permissionMapper.deleteById(perm.getId());
+    private void evictQueryCacheForSubject(String subjectType, String subjectId) {
+        if (subjectId == null || subjectId.isBlank()) {
+            return;
+        }
+        String type = subjectType != null ? subjectType.trim().toLowerCase(Locale.ROOT) : "";
+        if ("user".equals(type)) {
+            queryCacheInvalidator.evictByUser(subjectId.trim());
+            return;
+        }
+        if ("role".equals(type)) {
+            for (String userId : userRoleMapper.findUserIdsByRoleId(subjectId.trim())) {
+                queryCacheInvalidator.evictByUser(userId);
+            }
+        }
     }
 
     /** 加载 ACL 记录，不存在则 404。 */

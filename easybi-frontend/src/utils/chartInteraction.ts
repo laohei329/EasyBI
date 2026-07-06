@@ -15,8 +15,10 @@ import { executeJump, isJumpEnabled } from './jumpNavigation';
 
 export interface ChartClickContext {
   navigate?: NavigateFunction;
-  drillStacks: Record<string, DrillStackEntry[]>;
-  setDrillStack: (chartId: string, stack: DrillStackEntry[]) => void;
+  setDrillStack: (
+    chartId: string,
+    stackOrUpdater: DrillStackEntry[] | ((prev: DrillStackEntry[]) => DrillStackEntry[]),
+  ) => void;
   setLinkageFilter: (filter: LinkageFilterState | null) => void;
   clearLinkage: () => void;
 }
@@ -43,16 +45,22 @@ export function handleChartSliceClick(
     return true;
   }
 
-  const stack = ctx.drillStacks[chart.id] ?? [];
   const drillCfg = chart.config;
-
-  if (isDrillEnabled(drillCfg) && canDrillDeeper(drillCfg, stack)) {
-    const levels = drillCfg.drillDown?.levels ?? interaction?.drillDown?.levels ?? [];
-    const dimField = levels[stack.length]?.field_name ?? fieldName;
-    const next = [...stack, { fieldName: dimField, value, label: value }];
-    ctx.setDrillStack(chart.id, next);
-    ctx.clearLinkage();
-    return false;
+  if (isDrillEnabled(drillCfg)) {
+    let drilled = false;
+    ctx.setDrillStack(chart.id, (prev) => {
+      if (!canDrillDeeper(drillCfg, prev)) {
+        return prev;
+      }
+      const levels = drillCfg.drillDown?.levels ?? interaction?.drillDown?.levels ?? [];
+      const dimField = levels[prev.length]?.field_name ?? fieldName;
+      drilled = true;
+      return [...prev, { fieldName: dimField, value, label: value }];
+    });
+    if (drilled) {
+      ctx.clearLinkage();
+      return false;
+    }
   }
 
   ctx.setLinkageFilter({ sourceChartId: chart.id, fieldName, value });

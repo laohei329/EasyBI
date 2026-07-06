@@ -20,6 +20,7 @@ import com.easybi.server.security.JwtTokenProvider;
 import com.easybi.server.security.LiveSessionAuthorityService;
 import com.easybi.server.security.RolePermissionResolver;
 import com.easybi.server.security.SeedCredentials;
+import com.easybi.server.service.query.QueryCacheInvalidator;
 import io.jsonwebtoken.Claims;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
@@ -53,6 +54,7 @@ public class AuthService {
     private final AuthCookieService authCookieService;
     private final SessionTokenIssuer sessionTokenIssuer;
     private final ActiveAccessTokenService activeAccessTokenService;
+    private final QueryCacheInvalidator queryCacheInvalidator;
 
     public AuthService(AuthenticationManager authenticationManager,
                        JwtTokenProvider jwtTokenProvider,
@@ -67,7 +69,8 @@ public class AuthService {
                        LiveSessionAuthorityService liveSessionAuthorityService,
                        AuthCookieService authCookieService,
                        SessionTokenIssuer sessionTokenIssuer,
-                       ActiveAccessTokenService activeAccessTokenService) {
+                       ActiveAccessTokenService activeAccessTokenService,
+                       QueryCacheInvalidator queryCacheInvalidator) {
         this.authenticationManager = authenticationManager;
         this.jwtTokenProvider = jwtTokenProvider;
         this.jwtProperties = jwtProperties;
@@ -82,6 +85,7 @@ public class AuthService {
         this.authCookieService = authCookieService;
         this.sessionTokenIssuer = sessionTokenIssuer;
         this.activeAccessTokenService = activeAccessTokenService;
+        this.queryCacheInvalidator = queryCacheInvalidator;
     }
 
     @Audited(action = "auth.login", resourceType = "user", resourceId = "#request.username()", logOnFailure = true)
@@ -131,6 +135,7 @@ public class AuthService {
         userMapper.updateById(user);
         refreshTokenService.revokeAllForUser(userDetails.getUserId());
         activeAccessTokenService.invalidateUser(userDetails.getUserId());
+        queryCacheInvalidator.evictByUser(userDetails.getUserId());
         return sessionTokenIssuer.issue(userDetails, user);
     }
 
@@ -138,6 +143,7 @@ public class AuthService {
         resolveLogoutUserId(request).ifPresent(userId -> {
             refreshTokenService.revokeAllForUser(userId);
             activeAccessTokenService.invalidateUser(userId);
+            queryCacheInvalidator.evictByUser(userId);
         });
     }
 

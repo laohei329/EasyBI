@@ -3,7 +3,7 @@ import {
   syncLayoutWidgets,
 } from '../../pages/dashboard/dashboardLayout';
 import { parseThemeConfig, DEFAULT_DASHBOARD_THEME } from '../../utils/dashboardTheme';
-import { parseTabConfig } from '../../utils/widgetConfig';
+import { defaultTabActiveKeys } from '../../utils/tabVisibility';
 import type { DashboardDetail } from '../../types/dashboard';
 import type { DesignerSliceData, DashboardDesignerState } from './types';
 import { snapshotOf } from './historyHelpers';
@@ -33,6 +33,7 @@ export const initialDesignerSlice = {
   snapEnabled: true,
   widgetClipboard: null as DesignerSliceData['widgetClipboard'],
   remoteLayoutConflict: null as DesignerSliceData['remoteLayoutConflict'],
+  layoutPatchBlocked: false,
 };
 
 export const initialState = {
@@ -44,13 +45,7 @@ export const initialState = {
 export function buildSliceFromDetail(d: DashboardDetail): DesignerSliceData {
   const charts = (d.charts ?? []).map((c) => ({ ...c }));
   const layoutConfig = syncLayoutWidgets(d.layoutConfig ?? defaultLayout(), charts);
-  const tabActiveKeys: Record<string, string> = {};
-  for (const w of layoutConfig.widgets) {
-    if (w.type === 'tab') {
-      const cfg = parseTabConfig(w.config);
-      tabActiveKeys[w.id] = cfg.tabs?.[0]?.key ?? '';
-    }
-  }
+  const tabActiveKeys = defaultTabActiveKeys(layoutConfig);
   const themeConfig = parseThemeConfig(d.themeConfig as Record<string, unknown> | undefined);
   const globalFilters: DashboardDesignerState['globalFilters'] = [];
   const linkageFilter: DashboardDesignerState['linkageFilter'] = null;
@@ -79,6 +74,7 @@ export function buildSliceFromDetail(d: DashboardDetail): DesignerSliceData {
     snapEnabled: true,
     widgetClipboard: null,
     remoteLayoutConflict: null,
+    layoutPatchBlocked: false,
     layoutPatchEpoch: 0,
   };
 }
@@ -108,6 +104,7 @@ export function captureSlice(state: DashboardDesignerState): DesignerSliceData {
     snapEnabled: state.snapEnabled,
     widgetClipboard: state.widgetClipboard,
     remoteLayoutConflict: state.remoteLayoutConflict,
+    layoutPatchBlocked: state.layoutPatchBlocked,
     layoutPatchEpoch: state.layoutPatchEpoch,
   };
 }

@@ -4,7 +4,9 @@ import com.easybi.common.constants.BuiltinRoles;
 import com.easybi.common.exception.BizException;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.entity.BiResourcePermission;
+import com.easybi.server.mapper.BiChartMapper;
 import com.easybi.server.mapper.BiResourcePermissionMapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +33,10 @@ class ResourceAccessServiceDashboardTest {
 
     @Mock
     BiResourcePermissionMapper permissionMapper;
+    @Mock
+    BiChartMapper chartMapper;
+    @Mock
+    ObjectMapper objectMapper;
     @Mock
     PermissionChecker permissionChecker;
     @Mock
@@ -168,64 +174,34 @@ class ResourceAccessServiceDashboardTest {
     }
 
     @Test
-    void requirePublishedDashboardView_deniedWhenAclConfiguredWithoutAllow() {
-        BiDashboard dashboard = publishedDashboard("d1");
-        BiResourcePermission acl = new BiResourcePermission();
-        acl.setSubjectType("user");
-        acl.setSubjectId("other-user");
-        acl.setPermission("view");
-        when(permissionMapper.selectList(any())).thenReturn(List.of(acl));
-
-        BizException ex = assertThrows(BizException.class,
-                () -> resourceAccessService.requirePublishedDashboardView(dashboard));
-        assertEquals(403, ex.getCode());
-    }
-
-    @Test
-    void requirePublishedDashboardView_allowedWhenNoAclConfigured() {
+    void requireDashboardView_privatePublishedWithoutAcl_requiresGlobalView() {
         BiDashboard dashboard = publishedDashboard("d1");
         when(permissionMapper.selectList(any())).thenReturn(List.of());
-
-        resourceAccessService.requirePublishedDashboardView(dashboard);
-    }
-
-    @Test
-    void requirePublishedDashboardView_allowedWhenAclHasView() {
-        BiDashboard dashboard = publishedDashboard("d1");
-        BiResourcePermission acl = new BiResourcePermission();
-        acl.setSubjectType("role");
-        acl.setSubjectId("role-custom-manager");
-        acl.setPermission("view");
-        when(permissionMapper.selectList(any())).thenReturn(List.of(acl));
-
-        resourceAccessService.requirePublishedDashboardView(dashboard);
-    }
-
-    @Test
-    void requireDashboardView_publicPublishedWithoutAcl_allowsGlobalView() {
-        BiDashboard dashboard = publishedDashboard("d1");
-        dashboard.setPermissionType("public");
-        when(permissionMapper.selectList(any())).thenReturn(List.of());
-        when(permissionChecker.hasPermission("dashboard:view")).thenReturn(true);
 
         resourceAccessService.requireDashboardView(dashboard);
 
-        verify(permissionChecker).hasPermission("dashboard:view");
+        verify(permissionChecker).requirePermission("dashboard:view");
     }
 
     @Test
-    void requireDashboardView_publicPublishedWithAcl_deniesWithoutAllow() {
+    void requireDashboardViewViaPublishLink_deniedWhenExplicitDeny() {
         BiDashboard dashboard = publishedDashboard("d1");
-        dashboard.setPermissionType("public");
-        BiResourcePermission acl = new BiResourcePermission();
-        acl.setSubjectType("user");
-        acl.setSubjectId("other-user");
-        acl.setPermission("view");
-        when(permissionMapper.selectList(any())).thenReturn(List.of(acl));
+        BiResourcePermission deny = new BiResourcePermission();
+        deny.setSubjectType("role");
+        deny.setSubjectId("role-custom-manager");
+        deny.setPermission("deny");
+        when(permissionMapper.selectList(any())).thenReturn(List.of(deny));
 
-        BizException ex = assertThrows(BizException.class,
-                () -> resourceAccessService.requireDashboardView(dashboard));
-        assertEquals(403, ex.getCode());
+        assertThrows(BizException.class,
+                () -> resourceAccessService.requireDashboardViewViaPublishLink(dashboard));
+    }
+
+    @Test
+    void requireDashboardViewViaPublishLink_allowedWithoutAllowAcl() {
+        BiDashboard dashboard = publishedDashboard("d1");
+        when(permissionMapper.selectList(any())).thenReturn(List.of());
+
+        resourceAccessService.requireDashboardViewViaPublishLink(dashboard);
     }
 
     private static BiDashboard publishedDashboard(String id) {

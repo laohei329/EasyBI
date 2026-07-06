@@ -43,7 +43,6 @@ export default function DatasetFormModal({
     form.setFieldsValue({
       datasetType: 'table',
       cacheTtl: 300,
-      publishSafe: false,
       queryConfig: { schema: 'public', table: '' },
     });
   }, [open, editing, form]);
@@ -58,7 +57,6 @@ export default function DatasetFormModal({
       datasetType: editing.datasetType,
       description: editing.description,
       cacheTtl: editing.cacheTtl ?? 300,
-      publishSafe: editing.publishSafe ?? false,
       queryConfig: { ...(editing.queryConfig as Record<string, object>) },
       relations: editing.relations?.map((r) => ({
         ...r,
@@ -191,14 +189,6 @@ export default function DatasetFormModal({
         </Form.Item>
         <Form.Item name="cacheTtl" label="缓存 TTL（秒）">
           <InputNumber min={0} style={{ width: '100%' }} />
-        </Form.Item>
-        <Form.Item
-          name="publishSafe"
-          label="允许匿名公开仪表盘使用"
-          valuePropName="checked"
-          tooltip="仅当仪表盘发布为「无需登录」时生效；须为聚合/脱敏类数据集，否则公开查询会被拒绝。"
-        >
-          <Checkbox>标记为 publish_safe（公开白名单）</Checkbox>
         </Form.Item>
         <Typography.Text strong>字段元数据（可选）</Typography.Text>
         <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>

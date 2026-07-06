@@ -27,7 +27,6 @@ CREATE TABLE bi_dataset (
     row_limit       INT DEFAULT 10000,
     schema_snapshot NVARCHAR(MAX),
     schema_stale    SMALLINT DEFAULT 0,
-    publish_safe    SMALLINT DEFAULT 0,
     description     NVARCHAR(MAX),
     created_by      NVARCHAR(36),
     created_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
@@ -78,7 +77,6 @@ CREATE TABLE bi_dashboard (
     is_published    SMALLINT DEFAULT 0,
     publish_token   NVARCHAR(64),
     publish_token_expires_at DATETIME2 NULL,
-    publish_config  NVARCHAR(MAX),
     publish_url     NVARCHAR(500),
     permission_type NVARCHAR(20) DEFAULT 'private',
     version         INT DEFAULT 1,
@@ -158,6 +156,8 @@ CREATE TABLE bi_dashboard_version (
     created_at      DATETIME2 DEFAULT SYSUTCDATETIME(),
     CONSTRAINT fk_dashboard_version FOREIGN KEY (dashboard_id) REFERENCES bi_dashboard(id) ON DELETE CASCADE
 );
+
+CREATE UNIQUE INDEX uk_dashboard_version ON bi_dashboard_version (dashboard_id, version);
 
 CREATE TABLE bi_query_log (
     id              NVARCHAR(36) PRIMARY KEY,
@@ -280,11 +280,11 @@ VALUES (
     'active', 'user-admin'
 );
 
-INSERT INTO bi_dataset (id, name, source_id, dataset_type, query_config, cache_ttl, description, publish_safe, created_by)
+INSERT INTO bi_dataset (id, name, source_id, dataset_type, query_config, cache_ttl, description, created_by)
 VALUES (
     'dataset-orders', N'销售订单', 'ds-demo-mysql', 'table',
     N'{"schema":"dbo","table":"demo_orders"}',
-    300, N'演示订单明细表', 1, 'user-admin'
+    300, N'演示订单明细表', 'user-admin'
 );
 
 INSERT INTO bi_dataset_field (id, dataset_id, field_name, display_name, data_type, field_role, sort_order, visible) VALUES
@@ -302,7 +302,7 @@ INSERT INTO bi_dataset_field (
     1, '[amount] * [quantity]', 10, 1
 );
 
-INSERT INTO bi_dashboard (id, name, description, layout_config, theme_config, version, is_published, publish_token, publish_config, publish_url, created_by)
+INSERT INTO bi_dashboard (id, name, description, layout_config, theme_config, version, is_published, publish_token, publish_url, created_by)
 VALUES (
     'dashboard-sales', N'销售概览', N'演示仪表盘（整合终态）',
     '{
@@ -322,7 +322,7 @@ VALUES (
   ]
 }',
     '{"primaryColor":"#1677ff"}',
-    1, 0, NULL, NULL, NULL, 'user-admin'
+    1, 0, NULL, NULL, 'user-admin'
 );
 
 INSERT INTO bi_chart (id, dashboard_id, widget_id, dataset_id, chart_type, title, config) VALUES
@@ -346,4 +346,11 @@ SET is_published = 0,
     publish_token_expires_at = NULL,
     publish_url = NULL
 WHERE id = 'dashboard-sales';
+
+-- publish_token 存储 SHA-256 hex（64 字符）；幂等迁移遗留明文 32 hex（新库种子为 NULL 则无影响）
+UPDATE bi_dashboard
+SET publish_token = LOWER(CONVERT(VARCHAR(64), HASHBYTES('SHA2_256', publish_token), 2))
+WHERE publish_token IS NOT NULL
+  AND LEN(publish_token) = 32
+  AND publish_token NOT LIKE '%[^0-9a-fA-F]%';
 

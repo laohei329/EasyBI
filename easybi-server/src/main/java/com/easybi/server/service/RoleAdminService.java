@@ -13,6 +13,7 @@ import com.easybi.server.mapper.BiRoleMapper;
 import com.easybi.server.mapper.BiUserRoleMapper;
 import com.easybi.server.security.RolePermissionResolver;
 import com.easybi.server.security.UserContextService;
+import com.easybi.server.service.query.QueryCacheInvalidator;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -32,17 +33,20 @@ public class RoleAdminService {
     private final UserContextService userContextService;
     private final RolePermissionResolver permissionResolver;
     private final ObjectMapper objectMapper;
+    private final QueryCacheInvalidator queryCacheInvalidator;
 
     public RoleAdminService(BiRoleMapper roleMapper,
                             BiUserRoleMapper userRoleMapper,
                             UserContextService userContextService,
                             RolePermissionResolver permissionResolver,
-                            ObjectMapper objectMapper) {
+                            ObjectMapper objectMapper,
+                            QueryCacheInvalidator queryCacheInvalidator) {
         this.roleMapper = roleMapper;
         this.userRoleMapper = userRoleMapper;
         this.userContextService = userContextService;
         this.permissionResolver = permissionResolver;
         this.objectMapper = objectMapper;
+        this.queryCacheInvalidator = queryCacheInvalidator;
     }
 
     public List<String> listPermissionOptions() {
@@ -87,14 +91,25 @@ public class RoleAdminService {
         if (request.description() != null) {
             role.setDescription(trimToNull(request.description()));
         }
+        boolean permissionsChanged = false;
         if (request.permissions() != null) {
             if (isBuiltinRole(role)) {
                 throw new BizException(400, "Built-in role permissions cannot be modified");
             }
             role.setPermissions(writePermissions(normalizePermissions(request.permissions())));
+            permissionsChanged = true;
         }
         roleMapper.updateById(role);
+        if (permissionsChanged) {
+            evictQueryCacheForRole(id);
+        }
         return toResponse(requireRole(id));
+    }
+
+    private void evictQueryCacheForRole(String roleId) {
+        for (String userId : userRoleMapper.findUserIdsByRoleId(roleId)) {
+            queryCacheInvalidator.evictByUser(userId);
+        }
     }
 
     @Transactional

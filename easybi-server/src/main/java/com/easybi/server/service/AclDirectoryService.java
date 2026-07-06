@@ -57,6 +57,19 @@ public class AclDirectoryService {
     }
 
     /**
+     * 进门鉴权（由 {@link com.easybi.server.security.RequireAclSubjectsList} AOP 调用）。
+     */
+    public void requireListSubjectsAccess(String resourceType, String resourceId) {
+        String id = resourceId != null ? resourceId.trim() : "";
+        if (!id.isBlank()) {
+            String type = normalizeResourceType(resourceType);
+            aclManageAuthorization.requireResourceManage(type, id);
+            return;
+        }
+        requireAnyGlobalManage();
+    }
+
+    /**
      * @param resourceType 可选；与 resourceId 同时传入时按该资源的 manage ACL 鉴权并收窄列表
      * @param resourceId   可选
      */
@@ -64,10 +77,8 @@ public class AclDirectoryService {
         String id = resourceId != null ? resourceId.trim() : "";
         if (!id.isBlank()) {
             String type = normalizeResourceType(resourceType);
-            aclManageAuthorization.requireResourceManage(type, id);
             return listSubjectsForResource(type, id);
         }
-        requireAnyGlobalManage();
         return listAllSubjects();
     }
 

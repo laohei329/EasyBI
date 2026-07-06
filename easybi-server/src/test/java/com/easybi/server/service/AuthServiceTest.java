@@ -78,6 +78,8 @@ class AuthServiceTest {
     SessionTokenIssuer sessionTokenIssuer;
     @Mock
     ActiveAccessTokenService activeAccessTokenService;
+    @Mock
+    com.easybi.server.service.query.QueryCacheInvalidator queryCacheInvalidator;
 
     private AuthService authService;
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
@@ -106,7 +108,8 @@ class AuthServiceTest {
                 liveSessionAuthorityService,
                 authCookieService,
                 sessionTokenIssuer,
-                activeAccessTokenService);
+                activeAccessTokenService,
+                queryCacheInvalidator);
     }
 
     @Test

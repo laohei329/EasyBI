@@ -90,4 +90,94 @@ describe('useDashboardStore widget/layout actions', () => {
     useDashboardStore.getState().bumpLayoutPatchEpoch();
     expect(useDashboardStore.getState().layoutPatchEpoch).toBe(1);
   });
+
+  it('syncRemoteLayoutAfterConflict updates layout and bumps epoch without wiping charts', () => {
+    useDashboardStore.getState().addChart('bar', 'ds-1');
+    const chartId = useDashboardStore.getState().charts[0].id;
+    useDashboardStore.setState({ dirty: true, layoutDirty: true, version: 1, layoutPatchEpoch: 0 });
+
+    useDashboardStore.getState().syncRemoteLayoutAfterConflict({
+      id: 'dash-test',
+      name: 'Remote',
+      version: 2,
+      layoutConfig: {
+        widgets: [
+          {
+            id: useDashboardStore.getState().layoutConfig.widgets[0].id,
+            type: 'chart',
+            x: 3,
+            y: 4,
+            w: 6,
+            h: 4,
+            refId: chartId,
+          },
+        ],
+      },
+      charts: useDashboardStore.getState().charts,
+      themeConfig: {},
+    });
+
+    const state = useDashboardStore.getState();
+    expect(state.version).toBe(2);
+    expect(state.layoutDirty).toBe(false);
+    expect(state.dirty).toBe(true);
+    expect(state.charts).toHaveLength(1);
+    expect(state.layoutConfig.widgets[0]).toMatchObject({ x: 3, y: 4 });
+    expect(state.layoutPatchEpoch).toBe(1);
+  });
+
+  it('removeWidget on tab container removes nested charts without reviving at root', () => {
+    useDashboardStore.setState({
+      dashboardId: 'dash-test',
+      sliceCache: {},
+      ...structuredClone(initialDesignerSlice),
+      charts: [
+        {
+          id: 'c1',
+          widgetId: 'w-nested',
+          chartType: 'bar',
+          datasetId: 'ds-1',
+          title: 'Nested',
+          config: { chartType: 'bar', dimensions: [], measures: [] },
+        },
+      ],
+      layoutConfig: {
+        widgets: [
+          {
+            id: 'tab1',
+            type: 'tab',
+            x: 0,
+            y: 0,
+            w: 12,
+            h: 8,
+            config: {
+              tabs: [
+                {
+                  key: 't1',
+                  label: 'T1',
+                  widgets: [
+                    {
+                      id: 'w-nested',
+                      type: 'chart',
+                      refId: 'c1',
+                      x: 0,
+                      y: 0,
+                      w: 6,
+                      h: 4,
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+
+    useDashboardStore.getState().removeWidget('tab1');
+
+    const state = useDashboardStore.getState();
+    expect(state.charts).toHaveLength(0);
+    expect(state.layoutConfig.widgets.filter((w) => w.type === 'chart')).toHaveLength(0);
+  });
 });

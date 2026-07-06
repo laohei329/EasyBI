@@ -27,7 +27,6 @@ CREATE TABLE bi_dataset (
     row_limit       NUMBER(10) DEFAULT 10000,
     schema_snapshot CLOB,
     schema_stale    NUMBER(1) DEFAULT 0,
-    publish_safe    NUMBER(1) DEFAULT 0,
     description     CLOB,
     created_by      VARCHAR2(36),
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -78,7 +77,6 @@ CREATE TABLE bi_dashboard (
     is_published    NUMBER(1) DEFAULT 0,
     publish_token   VARCHAR2(64),
     publish_token_expires_at TIMESTAMP NULL,
-    publish_config  CLOB,
     publish_url     VARCHAR2(500),
     permission_type VARCHAR2(20) DEFAULT 'private',
     version         NUMBER(10) DEFAULT 1,
@@ -158,6 +156,8 @@ CREATE TABLE bi_dashboard_version (
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_dashboard_version FOREIGN KEY (dashboard_id) REFERENCES bi_dashboard(id) ON DELETE CASCADE
 );
+
+CREATE UNIQUE INDEX uk_dashboard_version ON bi_dashboard_version (dashboard_id, version);
 
 CREATE TABLE bi_query_log (
     id              VARCHAR2(36) PRIMARY KEY,
@@ -278,11 +278,11 @@ VALUES (
     'active', 'user-admin'
 );
 
-INSERT INTO bi_dataset (id, name, source_id, dataset_type, query_config, cache_ttl, description, publish_safe, created_by)
+INSERT INTO bi_dataset (id, name, source_id, dataset_type, query_config, cache_ttl, description, created_by)
 VALUES (
     'dataset-orders', '销售订单', 'ds-demo-mysql', 'table',
     '{"schema":"EASYBI","table":"DEMO_ORDERS"}',
-    300, '演示订单明细表', 1, 'user-admin'
+    300, '演示订单明细表', 'user-admin'
 );
 
 INSERT ALL
@@ -301,7 +301,7 @@ INSERT INTO bi_dataset_field (
     1, '[amount] * [quantity]', 10, 1
 );
 
-INSERT INTO bi_dashboard (id, name, description, layout_config, theme_config, version, is_published, publish_token, publish_config, publish_url, created_by)
+INSERT INTO bi_dashboard (id, name, description, layout_config, theme_config, version, is_published, publish_token, publish_url, created_by)
 VALUES (
     'dashboard-sales', '销售概览', '演示仪表盘（整合终态）',
     '{
@@ -321,7 +321,7 @@ VALUES (
   ]
 }',
     '{"primaryColor":"#1677ff"}',
-    1, 0, NULL, NULL, NULL, 'user-admin'
+    1, 0, NULL, NULL, 'user-admin'
 );
 
 INSERT ALL
@@ -347,3 +347,9 @@ SET is_published = 0,
     publish_url = NULL
 WHERE id = 'dashboard-sales';
 
+-- publish_token 存储 SHA-256 hex（64 字符）；幂等迁移遗留明文 32 hex（新库种子为 NULL 则无影响）
+UPDATE bi_dashboard
+SET publish_token = LOWER(STANDARD_HASH(publish_token, 'SHA256'))
+WHERE publish_token IS NOT NULL
+  AND LENGTH(publish_token) = 32
+  AND REGEXP_LIKE(publish_token, '^[a-fA-F0-9]{32}$');

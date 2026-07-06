@@ -50,6 +50,7 @@ public final class LayoutConfigValidator {
         }
         java.util.Set<String> widgetIds = new java.util.HashSet<>();
         java.util.Set<String> chartWidgetIds = new java.util.HashSet<>();
+        java.util.Set<String> chartRefIds = new java.util.HashSet<>();
         for (JsonNode widget : allWidgets) {
             String id = requireText(widget, "id", "Widget id is required");
             if (!widgetIds.add(id)) {
@@ -57,11 +58,23 @@ public final class LayoutConfigValidator {
             }
             if ("chart".equals(widget.path("type").asText())) {
                 chartWidgetIds.add(id);
+                String refId = widget.path("refId").asText("").trim();
+                if (!refId.isBlank()) {
+                    chartRefIds.add(refId);
+                }
             }
             validateWidget(widget);
         }
         for (JsonNode widget : allWidgets) {
-            validateWidgetReferences(widget, widgetIds, chartWidgetIds, allWidgets);
+            validateWidgetReferences(widget, widgetIds, chartWidgetIds, chartRefIds, allWidgets);
+        }
+        validateNoFilterCascadeCycles(allWidgets);
+        if (!"free".equals(layoutConfig.path("positionMode").asText("grid"))) {
+            int cols = layoutConfig.path("grid").path("cols").asInt(12);
+            validateGridGeometry(widgets, cols, "");
+            if (mobileWidgets.isArray()) {
+                validateGridGeometry(mobileWidgets, cols, "mobile ");
+            }
         }
     }
 
@@ -150,9 +163,8 @@ public final class LayoutConfigValidator {
         for (JsonNode tab : tabs) {
             requireText(tab, "key", "Tab key is required");
             requireText(tab, "label", "Tab label is required");
-            JsonNode widgetIds = tab.path("widgetIds");
-            if (!widgetIds.isMissingNode() && !widgetIds.isNull() && !widgetIds.isArray()) {
-                throw new BizException(400, "Tab widgetIds must be an array");
+            if (tab.has("widgetIds") && !tab.path("widgetIds").isNull()) {
+                throw new BizException(400, "Tab widgetIds is no longer supported; use tab.widgets");
             }
             JsonNode nested = tab.path("widgets");
             if (!nested.isMissingNode() && !nested.isNull() && !nested.isArray()) {
@@ -172,40 +184,38 @@ public final class LayoutConfigValidator {
             JsonNode widget,
             java.util.Set<String> widgetIds,
             java.util.Set<String> chartWidgetIds,
+            java.util.Set<String> chartRefIds,
             java.util.List<JsonNode> allWidgets) {
         String widgetId = widget.path("id").asText("");
         String type = widget.path("type").asText("");
 
         if ("tab".equals(type)) {
-            JsonNode tabs = widget.path("config").path("tabs");
-            if (tabs.isArray()) {
-                for (JsonNode tab : tabs) {
-                    JsonNode tabWidgetIds = tab.path("widgetIds");
-                    if (tabWidgetIds.isArray()) {
-                        for (JsonNode ref : tabWidgetIds) {
-                            String refId = ref.asText("").trim();
-                            if (refId.isBlank()) {
-                                continue;
-                            }
-                            if (refId.equals(widgetId)) {
-                                throw new BizException(400, "Tab widget cannot reference itself");
-                            }
-                            if (!widgetIds.contains(refId)) {
-                                throw new BizException(400, "Tab widgetIds references unknown widget: " + refId);
-                            }
-                        }
-                    }
-                }
-            }
+            return;
         }
 
         if ("filter".equals(type)) {
             JsonNode targets = widget.path("config").path("targetChartIds");
             if (targets.isArray()) {
                 for (JsonNode t : targets) {
-                    String chartWidgetId = t.asText("").trim();
-                    if (!chartWidgetId.isBlank() && !chartWidgetIds.contains(chartWidgetId)) {
-                        throw new BizException(400, "Filter targetChartIds references unknown chart widget: " + chartWidgetId);
+                    String targetChartId = t.asText("").trim();
+                    if (!targetChartId.isBlank() && !chartRefIds.contains(targetChartId)) {
+                        throw new BizException(400, "Filter targetChartIds references unknown chart: " + targetChartId);
+                    }
+                }
+            }
+            JsonNode cascadeFrom = widget.path("config").path("cascadeFrom");
+            if (cascadeFrom.isObject() && !cascadeFrom.isNull()) {
+                String parentId = cascadeFrom.path("widgetId").asText("").trim();
+                if (!parentId.isBlank()) {
+                    if (parentId.equals(widgetId)) {
+                        throw new BizException(400, "Filter cascadeFrom cannot reference itself");
+                    }
+                    if (!widgetIds.contains(parentId)) {
+                        throw new BizException(400, "Filter cascadeFrom references unknown widget: " + parentId);
+                    }
+                    JsonNode parent = findWidgetById(allWidgets, parentId);
+                    if (parent != null && !"filter".equals(parent.path("type").asText())) {
+                        throw new BizException(400, "Filter cascadeFrom must reference a filter widget");
                     }
                 }
             }
@@ -220,7 +230,14 @@ public final class LayoutConfigValidator {
             JsonNode widget,
             java.util.Set<String> chartWidgetIds,
             java.util.List<JsonNode> allWidgets) {
+        String scope = widget.path("linkageScope").asText("all");
+        if (!Set.of("all", "explicit").contains(scope)) {
+            throw new BizException(400, "Invalid linkageScope: " + scope);
+        }
         JsonNode rules = widget.path("linkageOutput");
+        if ("explicit".equals(scope) && countCompleteLinkageRules(rules) == 0) {
+            throw new BizException(400, "linkageScope explicit requires at least one complete linkage rule");
+        }
         if (!rules.isArray() || rules.isEmpty()) {
             return;
         }
@@ -292,6 +309,21 @@ public final class LayoutConfigValidator {
         return false;
     }
 
+    private static int countCompleteLinkageRules(JsonNode rules) {
+        if (!rules.isArray()) {
+            return 0;
+        }
+        int count = 0;
+        for (JsonNode rule : rules) {
+            String targetId = rule.path("targetWidgetId").asText("").trim();
+            String sourceFieldId = rule.path("sourceFieldId").asText("").trim();
+            if (!targetId.isBlank() && !sourceFieldId.isBlank()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private static void validateOptionalFreeRect(JsonNode free) {
         if (free.isMissingNode() || free.isNull()) {
             return;
@@ -304,6 +336,117 @@ public final class LayoutConfigValidator {
         if (zIndex != null && !zIndex.isNull() && !zIndex.isNumber()) {
             throw new BizException(400, "Widget free.zIndex must be a number");
         }
+    }
+
+    private static JsonNode findWidgetById(java.util.List<JsonNode> allWidgets, String id) {
+        for (JsonNode w : allWidgets) {
+            if (id.equals(w.path("id").asText())) {
+                return w;
+            }
+        }
+        return null;
+    }
+
+    private static void validateNoFilterCascadeCycles(java.util.List<JsonNode> allWidgets) {
+        java.util.Map<String, String> parentOf = new java.util.HashMap<>();
+        for (JsonNode w : allWidgets) {
+            if (!"filter".equals(w.path("type").asText())) {
+                continue;
+            }
+            String parentId = w.path("config").path("cascadeFrom").path("widgetId").asText("").trim();
+            if (!parentId.isBlank()) {
+                parentOf.put(w.path("id").asText(), parentId);
+            }
+        }
+        for (String start : parentOf.keySet()) {
+            String current = parentOf.get(start);
+            java.util.Set<String> visited = new java.util.HashSet<>();
+            visited.add(start);
+            while (current != null) {
+                if (!visited.add(current)) {
+                    throw new BizException(400, "Filter cascade cannot form a cycle");
+                }
+                current = parentOf.get(current);
+            }
+        }
+    }
+
+    private static void validateGridGeometry(JsonNode widgets, int cols, String scopePrefix) {
+        if (!widgets.isArray()) {
+            return;
+        }
+        validateWidgetSetGeometry(widgets, cols, scopePrefix);
+        validateTabGeometryDeep(widgets, cols, scopePrefix);
+    }
+
+    private static void validateWidgetSetGeometry(JsonNode widgets, int cols, String scopePrefix) {
+        java.util.List<JsonNode> list = new java.util.ArrayList<>();
+        for (JsonNode w : widgets) {
+            list.add(w);
+        }
+        for (JsonNode w : list) {
+            String id = w.path("id").asText("");
+            int x = w.path("x").asInt();
+            int y = w.path("y").asInt();
+            int width = w.path("w").asInt();
+            if (x < 0 || y < 0) {
+                throw new BizException(400, scopePrefix + "Widget " + id + " coordinates cannot be negative");
+            }
+            if (x + width > cols) {
+                throw new BizException(400, scopePrefix + "Widget " + id + " exceeds grid columns (" + (x + width) + "/" + cols + ")");
+            }
+        }
+        for (int i = 0; i < list.size(); i++) {
+            for (int j = i + 1; j < list.size(); j++) {
+                if (rectsOverlap(list.get(i), list.get(j))) {
+                    String a = list.get(i).path("id").asText("");
+                    String b = list.get(j).path("id").asText("");
+                    throw new BizException(400, scopePrefix + "Widgets " + a + " and " + b + " overlap");
+                }
+            }
+        }
+    }
+
+    private static void validateTabGeometryDeep(JsonNode widgets, int cols, String scopePrefix) {
+        if (!widgets.isArray()) {
+            return;
+        }
+        for (JsonNode w : widgets) {
+            if (!"tab".equals(w.path("type").asText())) {
+                continue;
+            }
+            JsonNode tabs = w.path("config").path("tabs");
+            if (!tabs.isArray()) {
+                continue;
+            }
+            for (JsonNode tab : tabs) {
+                JsonNode nested = tab.path("widgets");
+                if (!nested.isArray() || nested.isEmpty()) {
+                    continue;
+                }
+                String label = tab.path("label").asText("Tab");
+                String scope = scopePrefix + "Tab \"" + label + "\" ";
+                validateWidgetSetGeometry(nested, cols, scope);
+                validateTabGeometryDeep(nested, cols, scope);
+            }
+        }
+    }
+
+    private static boolean rectsOverlap(JsonNode a, JsonNode b) {
+        String idA = a.path("id").asText("");
+        String idB = b.path("id").asText("");
+        if (idA.equals(idB)) {
+            return false;
+        }
+        int ax = a.path("x").asInt();
+        int ay = a.path("y").asInt();
+        int aw = a.path("w").asInt();
+        int ah = a.path("h").asInt();
+        int bx = b.path("x").asInt();
+        int by = b.path("y").asInt();
+        int bw = b.path("w").asInt();
+        int bh = b.path("h").asInt();
+        return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
     }
 
     private static String requireText(JsonNode node, String field, String message) {

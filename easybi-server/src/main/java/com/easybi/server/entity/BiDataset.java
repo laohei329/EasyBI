@@ -15,8 +15,6 @@ public class BiDataset {
     private String datasetType;
     private String queryConfig;
     private Integer cacheTtl;
-    /** 允许在 requireAuth=false 的公开仪表盘中使用（仅聚合/脱敏数据集） */
-    private Integer publishSafe;
     private Integer rowLimit;
     private String schemaSnapshot;
     private String description;
@@ -71,19 +69,6 @@ public class BiDataset {
 
     public void setCacheTtl(Integer cacheTtl) {
         this.cacheTtl = cacheTtl;
-    }
-
-    public Integer getPublishSafe() {
-        return publishSafe;
-    }
-
-    public void setPublishSafe(Integer publishSafe) {
-        this.publishSafe = publishSafe;
-    }
-
-    /** 业务判断：是否允许公开仪表盘使用（勿命名为 isPublishSafe，避免与 getPublishSafe 冲突导致 MyBatis 反射异常）。 */
-    public boolean publishSafeEnabled() {
-        return publishSafe != null && publishSafe == 1;
     }
 
     public Integer getRowLimit() {

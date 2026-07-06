@@ -36,4 +36,23 @@ class DashboardConfigNormalizerTest {
         assertEquals("input", cfg.path("rangeVariant").asText());
         assertFalse(cfg.has("options"));
     }
+
+    @Test
+    void migratesTabWidgetIdsToNestedWidgets() throws Exception {
+        var layout = mapper.readTree("""
+                {"widgets":[
+                  {"id":"w-chart","type":"chart","refId":"c1","x":0,"y":0,"w":6,"h":4},
+                  {"id":"tab1","type":"tab","x":0,"y":4,"w":12,"h":8,
+                   "config":{"tabs":[{"key":"t1","label":"Tab1","widgetIds":["w-chart"]}]}}
+                ]}
+                """);
+        var norm = DashboardConfigNormalizer.normalizeLayout(layout, mapper);
+        assertEquals(1, norm.path("widgets").size());
+        var tab = norm.path("widgets").get(0);
+        assertEquals("tab1", tab.path("id").asText());
+        var pane = tab.path("config").path("tabs").get(0);
+        assertFalse(pane.has("widgetIds"));
+        assertEquals(1, pane.path("widgets").size());
+        assertEquals("w-chart", pane.path("widgets").get(0).path("id").asText());
+    }
 }

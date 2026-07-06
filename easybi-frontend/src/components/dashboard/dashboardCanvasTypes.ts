@@ -8,6 +8,8 @@ import type {
 } from '../../types/dashboard';
 import type { GlobalFilterValue } from '../../stores/useDashboardStore';
 import type { ComponentDropPayload, GridPlacement } from '../../utils/dashboardLayoutUtils';
+import type { FilterFieldValuesLoader } from '../../utils/filterFieldValues';
+import type { DashboardQueryScopeOptions } from '../../utils/dashboardQueryScope';
 
 /** 栅格与自由画布共享的 props（交互回调、数据上下文）。 */
 export interface DashboardCanvasSharedProps {
@@ -46,6 +48,13 @@ export interface DashboardCanvasSharedProps {
   onDrillClear?: (chartId: string) => void;
   onTabPaneLayoutChange?: (tabWidgetId: string, tabKey: string, widgets: DashboardWidget[]) => void;
   onTabPaneLayoutCommit?: (tabWidgetId: string, tabKey: string, widgets: DashboardWidget[]) => void;
+  /** 公开页等场景：覆盖默认 dataset field-values 加载器 */
+  fieldValuesLoader?: FilterFieldValuesLoader;
+  fieldValuesQueryKeyPrefix?: readonly unknown[];
+  /** field-values 级联与查数共用的 Tab/viewport/layoutMode scope */
+  filterQueryScope?: DashboardQueryScopeOptions;
+  /** 全仪表盘 layout；Tab 内嵌画布用于级联父级查找（默认同 layout） */
+  rootLayout?: DashboardLayout;
 }
 
 /** 栅格模式专有 props。 */

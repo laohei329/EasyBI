@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -124,5 +125,19 @@ class ChartSQLBuilderKpiTest {
                 Set.of("amount", "order_date"), java.util.List.of(), DataSourceType.MYSQL);
         assertTrue(sql.contains("DATE_FORMAT(`order_date`, '%Y-%m')"));
         assertFalse(sql.contains("-Q"));
+    }
+
+    @Test
+    void kpiCompareSql_passesSqlExecutionGuard() throws Exception {
+        var config = mapper.readTree("""
+                {"measures":[{"field_name":"amount","aggregation":"sum"}],
+                 "kpiCompare":{"enabled":true,"type":"yoy","period":"month","dateField":"order_date"},
+                 "filters":[{"field_name":"region","op":"eq","value":"华东"}]}
+                """);
+        String sql = builder.build("SELECT * FROM demo_orders", config, "kpi",
+                Set.of("amount", "order_date", "region"), java.util.List.of(), DataSourceType.MYSQL);
+        assertDoesNotThrow(() -> SqlExecutionGuard.validateForExecution(sql));
+        assertTrue(sql.contains("compare_value"));
+        assertTrue(sql.contains("`region` = '华东'"));
     }
 }

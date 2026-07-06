@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -79,7 +80,7 @@ class DashboardControllerMvcTest {
     @Test
     void list_withViewPermission_returnsSummaries() throws Exception {
         when(crudService.list()).thenReturn(List.of(
-                new DashboardSummary("dash-1", "Sales", null, 1, false, false, false, false)));
+                new DashboardSummary("dash-1", "Sales", null, 1, false, false, false, null)));
 
         mockMvc.perform(get("/api/v1/dashboards"))
                 .andExpect(status().isOk())
@@ -100,7 +101,7 @@ class DashboardControllerMvcTest {
     @Test
     void get_requiresDashboardView() throws Exception {
         when(crudService.get("dash-1")).thenReturn(new DashboardDetailResponse(
-                "dash-1", "Sales", null, 1, false, false, null, null, null, List.of(), false, false));
+                "dash-1", "Sales", null, 1, false, null, null, null, List.of(), false, false));
 
         mockMvc.perform(get("/api/v1/dashboards/dash-1"))
                 .andExpect(status().isOk())
@@ -135,6 +136,15 @@ class DashboardControllerMvcTest {
     }
 
     @Test
+    void delete_requiresDashboardManage() throws Exception {
+        doThrow(new BizException(403, "Forbidden"))
+                .when(permissionChecker).requirePermission(Permissions.DASHBOARD_MANAGE);
+
+        mockMvc.perform(delete("/api/v1/dashboards/dash-1"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void listTrash_withViewPermission_delegatesToService() throws Exception {
         when(trashService.listTrash()).thenReturn(List.of());
 
@@ -152,36 +162,5 @@ class DashboardControllerMvcTest {
 
         mockMvc.perform(get("/api/v1/dashboards/trash"))
                 .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void publishReadiness_withViewPermission_delegatesToService() throws Exception {
-        when(publishService.getPublishReadiness("dash-1", false))
-                .thenReturn(new com.easybi.server.dto.PublishReadinessResponse(List.of()));
-
-        mockMvc.perform(get("/api/v1/dashboards/dash-1/publish-readiness")
-                        .param("requireAuth", "false"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.issues").isArray());
-
-        verify(permissionChecker).requirePermission(Permissions.DASHBOARD_VIEW);
-        verify(publishService).getPublishReadiness("dash-1", false);
-    }
-
-    @Test
-    void checkPublishReadiness_withViewPermission_delegatesToService() throws Exception {
-        when(publishService.checkPublishReadiness(eq("dash-1"), any()))
-                .thenReturn(new com.easybi.server.dto.PublishReadinessResponse(List.of("issue")));
-
-        mockMvc.perform(post("/api/v1/dashboards/dash-1/publish-readiness")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"requireAuth":false,"charts":[{"id":"c1","widgetId":"w1","datasetId":"ds1","chartType":"bar","title":"T","config":{"chartType":"bar"}}]}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.issues[0]").value("issue"));
-
-        verify(permissionChecker).requirePermission(Permissions.DASHBOARD_VIEW);
-        verify(publishService).checkPublishReadiness(eq("dash-1"), any());
     }
 }

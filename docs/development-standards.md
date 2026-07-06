@@ -1,10 +1,10 @@
 # EasyBI 开发规范
 
-> **版本**: v1.8  
-> **日期**: 2026-06-01  
+> **版本**: v1.9  
+> **日期**: 2026-07-04  
 > **适用范围**: 全体贡献者  
 > **设计 SSOT**: [architecture.md](./architecture.md) — 架构冲突时以架构文档为准  
-> **变更**: v1.6 对齐 architecture v1.7 模块拆分（`easybi-metadata` / `easybi-query` / `server.validation`）；v1.5 查询子 Service、QueryCache 契约、设计器 store 分片
+> **变更**: v1.9 对齐 architecture v1.9：Controller manage 写进门、subjects AOP、QueryCacheCoherency、ActiveAccessToken TTL
 
 ---
 
@@ -331,13 +331,18 @@ public record R<T>(int code, String message, T data) {
 
 - 单图：`POST /api/v1/query/chart`，body **仅** `{ "chartId": "..." }`（config 从 `bi_chart` 加载，禁止客户端注入）
 - 批量：`POST /api/v1/query/dashboard/:id`（需 `dashboard:view`）
-  - 认证态与公开盘批量查询：单图失败时该项带 `error` 字段，**不**以整批 4xx/5xx 失败；其余图表照常返回
-  - 公开盘特例：未传 `widgetIds` 时，对「不允许的图表类型 / 未 publish_safe 数据集」仍**静默跳过**（不返回 error 项）；传了 `widgetIds`（如 Tab 可见集）则返回 `error`
-- 发布 / 轮换：`POST .../publish`、`POST .../publish-token/rotate`，body 可选 `expiresInDays`、`requireAuth`（→ `publish_config`）
-- 取消发布：`POST .../unpublish` 下线公开链接（保留 `publish_config` 供下次发布）
-- 数据集写：`PUT /datasets/:id` 进门 `dataset:view`，Service 须 `requireDatasetEdit`；`DELETE` 须 `requireDatasetManage`（全局 `*:manage` 或资源 ACL，见 architecture §10.5）
-- 数据集 `publishSafe`：匿名公开（`requireAuth=false`）时图表所用数据集须为 true
-- 读接口需 `datasource:view` / `dataset:view` / `dashboard:view`；**写接口 Controller 多为 `*:view` 进门，真实 edit/manage 在 Service 强制（方案 A）** — 详见 architecture §10.5「Controller 进门 vs Service 写权限」
+  - 认证态与公开链接盘批量查询：单图失败时该项带 `error` 字段，**不**以整批 4xx/5xx 失败；其余图表照常返回
+- 发布 / 轮换：`POST .../publish`、`POST .../publish-token/rotate`，body 可选 `expiresInDays`
+- 取消发布：`POST .../unpublish` 清空 token 并下线公开链接
+- 公开链接：`GET/POST /api/v1/public/dashboards/:publishToken`（含 `/query`、field-values）均需 JWT；metadata/查数/WS 经 `requirePublishedView`（持 token 可访问该盘，仍 respect deny ACL）；单图 dataset/datasource 经 publish-link ACL（`PublishedDashboardQueryService` / `ChartQueryExecutor`）
+  - Service 入口：`requirePublishedMetadataAccess`（metadata）、`queryPublishedDashboard`（查数，内部复用 `queryDashboardWithLayout`）、`listFieldValuesForPublishedDashboard`（筛选字段值，经 `DashboardFilterFieldPolicy` 白名单）
+  - field-values：`GET .../datasets/:datasetId/fields/:fieldName/values`；前端 `queryKeys.publicFieldValues(...)`
+  - 前端 `/public/dashboard/:token` 未登录时引导登录
+- 查询 L2 缓存失效：见 architecture §6.7（含 **QueryCacheCoherency generation**）；数据源 update/delete、`DashboardCrudService` 变更、ACL/`data_scope` 变更均须触发 `QueryCacheInvalidator` 对应方法
+- 权限管理页保存 ACL / 用户 / 角色后：前端 `forceSyncSession()` + `invalidatePermissionAdminQueries`（含 `dashboard-query`、`designer-batch`、`datasets`）
+- **写接口进门（方案 A 双层）**：edit 类（`PUT /dashboards/:id`、`PATCH .../layout`、`PUT /datasets/:id`、`PUT /datasources/:id`）Controller 仍为 `*:view`，Service 强制 edit ACL；**manage 类**（publish/unpublish/rollback/trash/delete 等）Controller 要求全局 `*:manage`，Service 仍校验资源 manage ACL — 详见 architecture §10.5
+- `GET /permissions/subjects`：`@RequireAclSubjectsList` → `AclDirectoryService.requireListSubjectsAccess`（带 `resourceId` 时须资源 manage ACL，不能仅用全局 manage）
+- 读接口需 `datasource:view` / `dataset:view` / `dashboard:view`
 
 ### 6.4 变更流程
 
@@ -438,7 +443,7 @@ METADATA_JDBC_PASSWORD=... FLYWAY_VENDOR=mysql bash scripts/ci-flyway.sh
 
 | 项 | Phase 1 要求 |
 |----|-------------|
-| 认证 | HttpOnly Cookie 会话；Access **30min** + Refresh **7d**；Access 含 jti，登出/改密/重登后旧 Access 失效 |
+| 认证 | HttpOnly Cookie 会话；Access **30min** + Refresh **7d**；Access 含 jti，登出/改密/重登后旧 Access 失效（`ActiveAccessTokenService`：有 Redis 跨实例；无 Redis 进程内 Map + TTL，**不强制** JTI 用 Redis） |
 | 会话同步 | 前端 `useAuthStore.syncSession`：路由切换时拉 `/auth/session` 刷新权限；**60s TTL 节流**（`SYNC_SESSION_TTL_MS`），403 时 `forceSyncSession` 忽略 TTL；`hydrate` / refresh 均失败时**强制登出**（不信任 localStorage 权限） |
 | CSRF | Double Submit Cookie（`XSRF-TOKEN` + `X-XSRF-TOKEN`）；login/refresh/public 除外；prod Cookie `SameSite=Strict` |
 | 白名单 | `/api/v1/auth/**`、`/api/v1/health`、`/actuator/health`、`/api/v1/public/**` |
@@ -480,8 +485,9 @@ METADATA_JDBC_PASSWORD=... FLYWAY_VENDOR=mysql bash scripts/ci-flyway.sh
 | `join_model` / `union` | 数据集类型 + `SemanticResolver` | `DatasetService` / `BaseSqlResolver` |
 | `sql_query` | 单条 SELECT + 词边界校验 | `SqlQueryValidator` |
 | 资源 ACL | `bi_resource_permission` + 管理 UI | `ResourceAccessService` / `ResourceAclDrawer` |
-| 公开盘 | `publish_token` + 公开查询/metadata | `PublicDashboardController` / `PublicQueryController` |
-| Redis L2 | 查询结果缓存 + prod 必填 | `RedisQueryCache` |
+| 公开链接盘 | `publish_token` + metadata/查数/field-values（均需登录） | `PublicDashboardController` / `PublicQueryController` / `PublishedDashboardQueryService` / `DashboardFilterFieldPolicy` |
+| 用户/角色管理 | `user:manage` / `role:manage` CRUD 页 | `/admin/users`、`/admin/roles`；`UserController` / `RoleController` |
+| Redis L2 | 查询结果缓存 + prod 必填；Key `easybi:query:u:{userId}:ds:{datasetId}:{hash}`；put 前 `QueryCacheCoherency.stillValid` | `RedisQueryCache` / `QueryCacheInvalidator` / `QueryCacheCoherencyService` |
 | WebSocket | STOMP 进程内 broker；多实例可选 relay | `WebSocketConfig` / `docs/websocket-relay-runbook.md` |
 | 布局联动 | layout `linkageOutput`（非 ChartConfig.linkage） | `LayoutConfigValidator` |
 
@@ -526,3 +532,4 @@ Windows：`.\scripts\dev.ps1 start`、`.\mvnw.cmd ...`
 | v1.6 | 对齐 architecture v1.7 模块拆分；§10 限流/WS |
 | v1.7 | §12 重写为「已实现 vs Phase 2+ 边界」；对齐 sql_query/union/ACL/export/publish |
 | v1.8 | §10/§8.1 对齐 ACL 与 PermissionGuard；SqlQueryValidator 扩展；导出路径校验 |
+| v1.9 | 对齐 architecture v1.9：Controller manage 写进门、subjects `@RequireAclSubjectsList`、QueryCacheCoherency generation、ActiveAccessToken 内存 TTL；含 v1.8 对齐项（Cache Key、409 layout、`forceSyncSession` 等） |

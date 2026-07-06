@@ -30,6 +30,7 @@ import java.util.List;
 /**
  * Spring Security 配置：无状态 JWT 鉴权。
  * <p>白名单（permitAll）：{@code /api/v1/auth/**}、{@code /api/v1/health}、{@code /actuator/health}；
+ * 公开仪表盘 API（含 layout 元数据与查数）均需登录。
  * 其余业务 API 需 HttpOnly Cookie Access JWT。
  * <p>业务 RBAC 使用自定义 AOP（{@code @RequirePermission} 等 + {@link com.easybi.server.security.PermissionChecker}），
  * 而非 {@code @PreAuthorize}：权限以 DB 实时解析为准，且 manage 可隐式满足 view。
@@ -76,7 +77,6 @@ public class SecurityConfig {
                                     "/api/v1/auth/login",
                                     "/api/v1/auth/refresh",
                                     "/api/v1/auth/change-password",
-                                    "/api/v1/public/**",
                                     "/actuator/**");
                 })
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
@@ -88,7 +88,6 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/v1/auth/**",
                                 "/api/v1/health",
-                                "/api/v1/public/**",
                                 "/actuator/health"
                         ).permitAll()
                         .anyRequest().authenticated())

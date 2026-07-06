@@ -7,6 +7,8 @@ import com.easybi.server.entity.BiResourcePermission;
 import com.easybi.server.entity.BiRole;
 import com.easybi.server.mapper.BiResourcePermissionMapper;
 import com.easybi.server.mapper.BiRoleMapper;
+import com.easybi.server.mapper.BiUserRoleMapper;
+import com.easybi.server.service.query.QueryCacheInvalidator;
 import com.easybi.server.mapper.BiUserMapper;
 import com.easybi.server.security.EasyBiUserDetails;
 import com.easybi.server.security.ResourceAccessService;
@@ -45,6 +47,10 @@ class ResourcePermissionServiceTest {
     BiUserMapper userMapper;
     @Mock
     BiRoleMapper roleMapper;
+    @Mock
+    BiUserRoleMapper userRoleMapper;
+    @Mock
+    QueryCacheInvalidator queryCacheInvalidator;
 
     @InjectMocks
     ResourcePermissionService permissionService;
@@ -69,12 +75,15 @@ class ResourcePermissionServiceTest {
         perm.setId("p1");
         perm.setResourceType("dashboard");
         perm.setResourceId("d1");
+        perm.setSubjectType("user");
+        perm.setSubjectId("user-9");
         when(permissionMapper.selectOne(any())).thenReturn(perm);
 
         permissionService.revoke("p1");
 
         verify(resourceAccessService).requireDashboardManage(any(BiDashboard.class));
         verify(permissionMapper).deleteById("p1");
+        verify(queryCacheInvalidator).evictByUser("user-9");
     }
 
     @Test

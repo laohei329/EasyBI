@@ -9,6 +9,7 @@ import { wouldCreateLinkageCycle } from './linkageRules';
 import { validateExternalUrl } from './webUrl';
 import {
   parseFilterConfig,
+  parseDividerConfig,
   parseImageConfig,
   parseTabConfig,
   parseTextConfig,
@@ -25,7 +26,7 @@ function widgetLabel(w: DashboardWidget): string {
   return cfg?.label ?? cfg?.title ?? cfg?.content?.slice(0, 12) ?? w.id;
 }
 
-import { normalizeLinkageFieldId } from './linkageRules';
+import { normalizeLinkageFieldId, resolveLinkageScope, filterCompleteLinkageRules } from './linkageRules';
 
 const LINKAGE_FIELD_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 
@@ -71,19 +72,40 @@ function validateLinkageRules(
   return issues;
 }
 
+function wouldCreateCascadeCycle(
+  allWidgets: DashboardWidget[],
+  widgetId: string,
+  parentWidgetId: string,
+): boolean {
+  const parentOf = new Map<string, string>();
+  for (const w of allWidgets) {
+    if (w.type !== 'filter') continue;
+    const parent = parseFilterConfig(w.config).cascadeFrom?.widgetId?.trim();
+    if (parent) parentOf.set(w.id, parent);
+  }
+  let current: string | undefined = parentWidgetId;
+  const visited = new Set<string>();
+  while (current && !visited.has(current)) {
+    if (current === widgetId) return true;
+    visited.add(current);
+    current = parentOf.get(current);
+  }
+  return false;
+}
+
 function validateFilterTargets(
   widget: DashboardWidget,
-  chartWidgetIds: Set<string>,
+  chartIds: Set<string>,
 ): LayoutValidationIssue[] {
   const cfg = parseFilterConfig(widget.config);
   const targets = cfg.targetChartIds;
   if (!targets?.length) return [];
   const issues: LayoutValidationIssue[] = [];
   for (const tid of targets) {
-    if (!chartWidgetIds.has(tid)) {
+    if (!chartIds.has(tid)) {
       issues.push({
         field: 'targetChartIds',
-        message: `影响范围包含不存在的图表组件「${tid}」`,
+        message: `影响范围包含不存在的图表「${tid}」`,
       });
     }
   }
@@ -95,7 +117,9 @@ export function validateLayoutWidget(
   ctx: {
     widgetIds: Set<string>;
     chartWidgetIds: Set<string>;
+    chartIds: Set<string>;
     allWidgets: DashboardWidget[];
+    widgetTypeById: Map<string, DashboardWidget['type']>;
   },
 ): LayoutValidationIssue[] {
   const label = widgetLabel(widget);
@@ -120,6 +144,13 @@ export function validateLayoutWidget(
     }
   }
 
+  if (widget.type === 'divider') {
+    const cfg = parseDividerConfig(widget.config);
+    if (cfg.orientation && !['horizontal', 'vertical'].includes(cfg.orientation)) {
+      issues.push({ field: 'orientation', message: '分割线方向无效' });
+    }
+  }
+
   if (widget.type === 'tab') {
     const cfg = parseTabConfig(widget.config);
     const tabs = cfg.tabs ?? [];
@@ -133,22 +164,45 @@ export function validateLayoutWidget(
       if (!tab.label?.trim()) {
         issues.push({ field: 'tabs', message: 'Tab 页签标题不能为空' });
       }
-      for (const wid of tab.widgetIds ?? []) {
-        if (wid === widget.id) {
-          issues.push({ field: 'tabs', message: 'Tab 不能包含自身' });
-        } else if (!ctx.widgetIds.has(wid)) {
-          issues.push({ field: 'tabs', message: `Tab「${tab.label ?? tab.key}」引用了不存在的组件「${wid}」` });
-        }
+      const legacy = tab as { widgetIds?: unknown };
+      if (legacy.widgetIds != null) {
+        issues.push({
+          field: 'tabs',
+          message: 'Tab 页签不再支持 widgetIds，请使用 widgets',
+        });
       }
     }
   }
 
   if (widget.type === 'filter') {
-    issues.push(...validateFilterTargets(widget, ctx.chartWidgetIds));
+    issues.push(...validateFilterTargets(widget, ctx.chartIds));
+    const cfg = parseFilterConfig(widget.config);
+    const parentId = cfg.cascadeFrom?.widgetId?.trim();
+    if (parentId) {
+      if (parentId === widget.id) {
+        issues.push({ field: 'cascadeFrom', message: '级联上级不能是自身' });
+      } else if (!ctx.widgetIds.has(parentId)) {
+        issues.push({ field: 'cascadeFrom', message: `级联上级筛选器「${parentId}」不存在` });
+      } else if (ctx.widgetTypeById.get(parentId) !== 'filter') {
+        issues.push({ field: 'cascadeFrom', message: '级联上级必须是筛选器组件' });
+      } else if (wouldCreateCascadeCycle(ctx.allWidgets, widget.id, parentId)) {
+        issues.push({ field: 'cascadeFrom', message: '级联不能形成环路' });
+      }
+    }
   }
 
   if (widget.type === 'chart') {
+    const refId = widget.refId?.trim();
+    if (!refId || !ctx.chartIds.has(refId)) {
+      issues.push({ message: '图表 refId 须引用有效的 chart 配置' });
+    }
     issues.push(...validateLinkageRules(widget, ctx.allWidgets, ctx.chartWidgetIds));
+    if (resolveLinkageScope(widget) === 'explicit') {
+      const completeRules = filterCompleteLinkageRules(widget.linkageOutput);
+      if (completeRules.length === 0) {
+        issues.push({ message: '联动范围为「仅指定目标」时须至少配置一条完整联动规则' });
+      }
+    }
   }
 
   return issues.map((i) => ({
@@ -162,16 +216,28 @@ export function validateLayoutWidget(
 /** 校验 layout 内全部非 chart 数据组件（保存前与后端 LayoutConfigValidator 对齐） */
 export function validateLayoutWidgets(
   layout: DashboardLayout,
-  _charts: ChartItem[],
+  charts: ChartItem[],
 ): LayoutValidationIssue[] {
   const widgets = flattenLayoutWidgets(layout);
   const widgetIds = new Set(widgets.map((w) => w.id));
   const chartWidgetIds = new Set(widgets.filter((w) => w.type === 'chart').map((w) => w.id));
-  const ctx = { widgetIds, chartWidgetIds, allWidgets: widgets };
+  const chartIds = new Set(charts.map((c) => c.id));
+  const widgetTypeById = new Map(widgets.map((w) => [w.id, w.type] as const));
+  const ctx = { widgetIds, chartWidgetIds, chartIds, allWidgets: widgets, widgetTypeById };
   const issues: LayoutValidationIssue[] = [];
   for (const w of widgets) {
-    if (w.type === 'chart' || w.type === 'filter' || w.type === 'text' || w.type === 'image' || w.type === 'web' || w.type === 'tab') {
+    if (w.type === 'chart' || w.type === 'filter' || w.type === 'text' || w.type === 'image' || w.type === 'web' || w.type === 'tab' || w.type === 'divider') {
       issues.push(...validateLayoutWidget(w, ctx));
+    }
+  }
+  const layoutChartRefIds = new Set(
+    widgets.filter((w) => w.type === 'chart' && w.refId).map((w) => w.refId as string),
+  );
+  for (const c of charts) {
+    if (!layoutChartRefIds.has(c.id)) {
+      issues.push({
+        message: `图表「${c.title?.trim() || c.id}」未在布局中引用，请删除或添加对应组件`,
+      });
     }
   }
   if (isFreePositionMode(layout)) {

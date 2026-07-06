@@ -4,7 +4,7 @@ import type { DashboardDetail } from '../../types/dashboard';
 import type { DashboardSetState, DashboardGetState, LinkageFilterState, LoadDashboardOptions, DesignerSliceData } from './types';
 import { normalizeLayoutMode } from '../../utils/dashboardLayoutUtils';
 import { buildSliceFromDetail, captureSlice, initialState } from './sliceBuilders';
-import { defaultLayout } from '../../pages/dashboard/dashboardLayout';
+import { defaultLayout, syncLayoutWidgets } from '../../pages/dashboard/dashboardLayout';
 
 function normalizeSliceLayoutMode(slice: DesignerSliceData): DesignerSliceData {
   const layoutMode = normalizeLayoutMode(slice.layoutConfig, slice.layoutMode);
@@ -92,7 +92,25 @@ export function createSessionActions(set: DashboardSetState, get: DashboardGetSt
 
     setVersion: (v: number) => set({ version: v }),
 
-    markClean: () => set({ dirty: false, layoutDirty: false }),
+    markClean: () => set({ dirty: false, layoutDirty: false, layoutPatchBlocked: false }),
+
+    /** 409 布局冲突：仅同步服务端 layout，保留本地 charts / dirty。 */
+    syncRemoteLayoutAfterConflict: (d: DashboardDetail) => {
+      const state = get();
+      const layoutConfig = syncLayoutWidgets(d.layoutConfig ?? defaultLayout(), state.charts);
+      set({
+        layoutConfig,
+        version: d.version,
+        layoutDirty: false,
+        layoutPatchBlocked: false,
+        layoutPatchEpoch: state.layoutPatchEpoch + 1,
+      });
+    },
+
+    pullRemoteLayoutAfterConflict: (d: DashboardDetail) => {
+      get().syncRemoteLayoutAfterConflict(d);
+      set({ remoteLayoutConflict: null });
+    },
   };
 }
 
@@ -137,10 +155,20 @@ export function createInteractionActions(set: DashboardSetState, get: DashboardG
 
     clearLinkage: () => set({ linkageFilter: null, linkageHighlight: null }),
 
-    setDrillStack: (chartId: string, stack: import('../../types/interaction').DrillStackEntry[]) =>
-      set((s) => ({
-        drillStacks: { ...s.drillStacks, [chartId]: stack },
-      })),
+    setDrillStack: (
+      chartId: string,
+      stackOrUpdater:
+        | import('../../types/interaction').DrillStackEntry[]
+        | ((
+            prev: import('../../types/interaction').DrillStackEntry[],
+          ) => import('../../types/interaction').DrillStackEntry[]),
+    ) =>
+      set((s) => {
+        const current = s.drillStacks[chartId] ?? [];
+        const next =
+          typeof stackOrUpdater === 'function' ? stackOrUpdater(current) : stackOrUpdater;
+        return { drillStacks: { ...s.drillStacks, [chartId]: next } };
+      }),
 
     popDrillStack: (chartId: string, depth: number) =>
       set((s) => ({

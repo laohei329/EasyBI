@@ -11,7 +11,6 @@ import com.easybi.query.BaseSqlResolver;
 import com.easybi.query.PermissionGuard;
 import com.easybi.query.ChartConfigSanitizer;
 import com.easybi.query.JoinRelation;
-import com.easybi.query.SQLInjectionGuard;
 import com.easybi.query.SqlDialectSupport;
 import com.easybi.server.service.query.AdHocQueryExecutor;
 import com.easybi.server.service.query.QueryCacheInvalidator;
@@ -21,6 +20,7 @@ import com.easybi.server.entity.BiDataset;
 import com.easybi.server.entity.BiDatasetField;
 import com.easybi.server.entity.BiDatasetRelation;
 import com.easybi.server.entity.BiChart;
+import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.mapper.BiChartMapper;
 import com.easybi.server.mapper.BiDatasetFieldMapper;
 import com.easybi.server.mapper.BiDatasetMapper;
@@ -28,8 +28,10 @@ import com.easybi.server.mapper.BiDatasetRelationMapper;
 import com.easybi.server.audit.Audited;
 import com.easybi.server.audit.AuditRequestContext;
 import com.easybi.server.security.EasyBiUserDetails;
+import com.easybi.server.security.DashboardAccessPolicy;
 import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.UserContextService;
+import com.easybi.server.validation.layout.DashboardFilterFieldPolicy;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -71,6 +73,7 @@ public class DatasetService {
     private final QueryCacheInvalidator queryCacheInvalidator;
     private final OperationAuditService operationAuditService;
     private final PermissionGuard permissionGuard;
+    private final DashboardAccessPolicy dashboardAccessPolicy;
 
     private static final int FIELD_VALUES_DEFAULT_LIMIT = 500;
     private static final int FIELD_VALUES_MAX_LIMIT = 2000;
@@ -91,7 +94,8 @@ public class DatasetService {
                           UserContextService userContextService,
                           QueryCacheInvalidator queryCacheInvalidator,
                           OperationAuditService operationAuditService,
-                          PermissionGuard permissionGuard) {
+                          PermissionGuard permissionGuard,
+                          DashboardAccessPolicy dashboardAccessPolicy) {
         this.datasetMapper = datasetMapper;
         this.fieldMapper = fieldMapper;
         this.relationMapper = relationMapper;
@@ -109,6 +113,7 @@ public class DatasetService {
         this.queryCacheInvalidator = queryCacheInvalidator;
         this.operationAuditService = operationAuditService;
         this.permissionGuard = permissionGuard;
+        this.dashboardAccessPolicy = dashboardAccessPolicy;
     }
 
     public List<DatasetResponse> list() {
@@ -129,7 +134,6 @@ public class DatasetService {
     @Audited(action = "dataset.create", resourceType = "dataset", resourceId = "#result.id()")
     public DatasetResponse create(DatasetRequest request) {
         validateDatasetType(request);
-        validateCustomSqlDataset(request);
         requireSourceForWrite(request.sourceId());
         validateQueryConfig(request);
         BiDataset entity = new BiDataset();
@@ -141,7 +145,6 @@ public class DatasetService {
         entity.setCacheTtl(request.cacheTtl() != null ? request.cacheTtl() : queryProperties.defaultCacheTtlSeconds());
         entity.setRowLimit(queryProperties.chartRowLimit());
         entity.setDescription(request.description());
-        entity.setPublishSafe(resolvePublishSafe(request));
         entity.setCreatedBy(currentUserId());
         entity.setCreatedAt(LocalDateTime.now());
         entity.setUpdatedAt(LocalDateTime.now());
@@ -157,7 +160,6 @@ public class DatasetService {
     @Audited(action = "dataset.update", resourceType = "dataset", resourceId = "#id")
     public DatasetResponse update(String id, DatasetRequest request) {
         validateDatasetType(request);
-        validateCustomSqlDataset(request);
         BiDataset entity = require(id);
         resourceAccessService.requireDatasetEdit(id);
         requireSourceForWrite(request.sourceId());
@@ -168,7 +170,6 @@ public class DatasetService {
         entity.setQueryConfig(request.queryConfig().toString());
         entity.setCacheTtl(request.cacheTtl() != null ? request.cacheTtl() : entity.getCacheTtl());
         entity.setDescription(request.description());
-        applyPublishSafe(entity, request);
         String syncedSnapshot = calculatedFieldService.syncSnapshotAfterFieldChange(
                 id, entity.getSchemaSnapshot(), request.fields());
         entity.setSchemaSnapshot(syncedSnapshot);
@@ -215,6 +216,107 @@ public class DatasetService {
             List<String> cascadeValues,
             Integer limit) {
         resourceAccessService.requireDatasetView(id);
+        return listFieldValuesInternal(id, fieldName, parentField, cascadeField, cascadeValue, cascadeValues, limit);
+    }
+
+    /**
+     * 仪表盘筛选器字段值：须 dashboard view ACL；字段须为当前 scope 内筛选器暴露项。
+     */
+    public FieldValuesResult listFieldValuesForDashboard(
+            String dashboardId,
+            String datasetId,
+            String fieldName,
+            String parentField,
+            String cascadeField,
+            String cascadeValue,
+            List<String> cascadeValues,
+            Integer limit,
+            Map<String, String> tabActiveKeys,
+            Integer viewportWidth,
+            String layoutMode) {
+        BiDashboard dashboard = dashboardAccessPolicy.requireView(dashboardId);
+        return listFieldValuesForDashboardLayout(
+                dashboard, datasetId, fieldName, parentField,
+                cascadeField, cascadeValue, cascadeValues, limit,
+                tabActiveKeys, viewportWidth, layoutMode);
+    }
+
+    /**
+     * 公开链接筛选器：须已通过 dashboard 读 ACL；字段须为筛选器 widget 暴露项。
+     */
+    public FieldValuesResult listFieldValuesForPublishedDashboard(
+            BiDashboard dashboard,
+            String id,
+            String fieldName,
+            String parentField,
+            String cascadeField,
+            String cascadeValue,
+            List<String> cascadeValues,
+            Integer limit) {
+        return listFieldValuesForPublishedDashboard(
+                dashboard, id, fieldName, parentField,
+                cascadeField, cascadeValue, cascadeValues, limit,
+                null, null, null);
+    }
+
+    public FieldValuesResult listFieldValuesForPublishedDashboard(
+            BiDashboard dashboard,
+            String id,
+            String fieldName,
+            String parentField,
+            String cascadeField,
+            String cascadeValue,
+            List<String> cascadeValues,
+            Integer limit,
+            Map<String, String> tabActiveKeys,
+            Integer viewportWidth,
+            String layoutMode) {
+        return listFieldValuesForDashboardLayout(
+                dashboard, id, fieldName, parentField,
+                cascadeField, cascadeValue, cascadeValues, limit,
+                tabActiveKeys, viewportWidth, layoutMode);
+    }
+
+    private FieldValuesResult listFieldValuesForDashboardLayout(
+            BiDashboard dashboard,
+            String id,
+            String fieldName,
+            String parentField,
+            String cascadeField,
+            String cascadeValue,
+            List<String> cascadeValues,
+            Integer limit,
+            Map<String, String> tabActiveKeys,
+            Integer viewportWidth,
+            String layoutMode) {
+        requireDatasetReferencedByDashboard(dashboard, id);
+        List<BiChart> charts = chartMapper.selectList(new LambdaQueryWrapper<BiChart>()
+                .eq(BiChart::getDashboardId, dashboard.getId()));
+        JsonNode layout = parseJson(dashboard.getLayoutConfig());
+        DashboardFilterFieldPolicy.requireFilterField(
+                layout, charts, id, fieldName, parentField, tabActiveKeys, viewportWidth, layoutMode);
+        if (cascadeField != null && !cascadeField.isBlank()) {
+            DashboardFilterFieldPolicy.requireFilterField(
+                    layout, charts, id, cascadeField, null, tabActiveKeys, viewportWidth, layoutMode);
+            if ((cascadeValue == null || cascadeValue.isBlank())
+                    && (cascadeValues == null || cascadeValues.isEmpty())) {
+                throw new BizException(400, "cascadeValue or cascadeValues is required when cascadeField is set");
+            }
+        }
+        resourceAccessService.requireDatasetView(id);
+        BiDataset dataset = require(id);
+        resourceAccessService.requireDataSourceView(dataset.getSourceId(), id);
+        return listFieldValuesInternal(id, fieldName, parentField, cascadeField, cascadeValue, cascadeValues, limit);
+    }
+
+    private FieldValuesResult listFieldValuesInternal(
+            String id,
+            String fieldName,
+            String parentField,
+            String cascadeField,
+            String cascadeValue,
+            List<String> cascadeValues,
+            Integer limit) {
         BiDataset dataset = require(id);
         Set<String> allowed = chartConfigValidationService.loadAllowedFieldNames(id);
         String field = ChartConfigSanitizer.validatePlainFieldName(fieldName, allowed);
@@ -233,7 +335,6 @@ public class DatasetService {
         JsonNode queryConfig = parseJson(dataset.getQueryConfig());
         List<JoinRelation> relations = loadJoinRelations(id);
         String baseSql = resolveEnrichedBaseSql(id, dataset, queryConfig, relations);
-        SQLInjectionGuard.validate(baseSql);
 
         String sql;
         String cascadeWhere = buildCascadeWhere(cascadeField, cascadeValue, cascadeValues, allowed);
@@ -255,12 +356,20 @@ public class DatasetService {
         }
         sql = SqlDialectSupport.resolveIdentifiers(sql, dialect);
         sql = SqlDialectSupport.appendRowLimit(sql, dialect, rowLimit);
-        SQLInjectionGuard.validate(sql);
 
         long start = System.currentTimeMillis();
         QueryResult result = adHocQueryExecutor.execute(source.getId(), conn, sql, QueryOptions.preview());
         List<FieldValueItem> items = mapFieldValueRows(result.rows(), quotedParent != null);
         return new FieldValuesResult(items, System.currentTimeMillis() - start);
+    }
+
+    private void requireDatasetReferencedByDashboard(BiDashboard dashboard, String datasetId) {
+        List<BiChart> charts = chartMapper.selectList(new LambdaQueryWrapper<BiChart>()
+                .eq(BiChart::getDashboardId, dashboard.getId()));
+        JsonNode layout = parseJson(dashboard.getLayoutConfig());
+        if (!DashboardFilterFieldPolicy.isDatasetReferenced(layout, charts, datasetId)) {
+            throw new BizException(403, "Dataset is not used by this dashboard");
+        }
     }
 
     private int normalizeFieldValuesLimit(Integer limit) {
@@ -350,11 +459,9 @@ public class DatasetService {
         JsonNode queryConfig = parseJson(dataset.getQueryConfig());
         List<JoinRelation> relations = loadJoinRelations(id);
         String sql = resolveEnrichedBaseSql(id, dataset, queryConfig, relations);
-        SQLInjectionGuard.validate(sql);
         sql = wrapWithRowLevelFilter(sql, chartConfigValidationService.loadAllowedFieldNames(id));
         sql = SqlDialectSupport.enforceMaxRowLimit(sql, dialect, queryProperties.previewRowLimit());
         sql = SqlDialectSupport.resolveIdentifiers(sql, dialect);
-        SQLInjectionGuard.validate(sql);
         QueryResult result = adHocQueryExecutor.execute(source.getId(), conn, sql, QueryOptions.preview());
         Set<String> calculatedNames = calculatedFieldService.loadCalculated(id).stream()
                 .map(cf -> cf.fieldName())
@@ -451,32 +558,6 @@ public class DatasetService {
 
     private static boolean isCustomSqlType(String type) {
         return "sql_query".equals(type) || "union".equals(type);
-    }
-
-    private static int resolvePublishSafe(DatasetRequest request) {
-        if (isCustomSqlType(request.datasetType())) {
-            return 0;
-        }
-        return Boolean.TRUE.equals(request.publishSafe()) ? 1 : 0;
-    }
-
-    private static void applyPublishSafe(BiDataset entity, DatasetRequest request) {
-        if (isCustomSqlType(request.datasetType())) {
-            entity.setPublishSafe(0);
-            return;
-        }
-        if (request.publishSafe() != null) {
-            entity.setPublishSafe(Boolean.TRUE.equals(request.publishSafe()) ? 1 : 0);
-        }
-    }
-
-    private void validateCustomSqlDataset(DatasetRequest request) {
-        if (!isCustomSqlType(request.datasetType())) {
-            return;
-        }
-        if (Boolean.TRUE.equals(request.publishSafe())) {
-            throw new BizException(400, "Custom SQL datasets cannot be marked publish_safe");
-        }
     }
 
     private List<JoinRelation> toJoinRelations(List<DatasetRelationDto> relations) {
@@ -627,7 +708,6 @@ public class DatasetService {
                 entity.getCacheTtl(),
                 entity.getSchemaSnapshot() != null ? parseJson(entity.getSchemaSnapshot()) : null,
                 entity.getDescription(),
-                entity.publishSafeEnabled(),
                 fieldDtos,
                 relationDtos,
                 entity.getCreatedAt(),

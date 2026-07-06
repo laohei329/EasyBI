@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.easybi.common.exception.BizException;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.mapper.BiDashboardMapper;
+import com.easybi.server.validation.security.PublishTokenHasher;
 import com.easybi.server.validation.security.PublishTokenValidator;
 import org.springframework.stereotype.Component;
 
@@ -34,16 +35,32 @@ public class PublishedDashboardAccess {
             throw e;
         }
         String token = publishToken.trim();
-        BiDashboard dashboard = dashboardMapper.selectOne(new LambdaQueryWrapper<BiDashboard>()
-                .eq(BiDashboard::getPublishToken, token)
-                .eq(BiDashboard::getIsPublished, 1)
-                .isNull(BiDashboard::getDeletedAt));
+        BiDashboard dashboard = findPublishedDashboard(token);
         if (dashboard == null) {
             failureMonitor.recordFailure(clientIp, token);
             throw new BizException(404, "Published dashboard not found");
         }
         assertTokenNotExpired(dashboard);
         return dashboard;
+    }
+
+    private BiDashboard findPublishedDashboard(String plainToken) {
+        BiDashboard byHash = selectPublishedByStoredToken(PublishTokenHasher.hash(plainToken));
+        if (byHash != null) {
+            return byHash;
+        }
+        // DB 仍可能存明文 token（历史库）；dual-lookup 兼容至迁移完成
+        if (PublishTokenHasher.isLegacyPlainToken(plainToken)) {
+            return selectPublishedByStoredToken(plainToken);
+        }
+        return null;
+    }
+
+    private BiDashboard selectPublishedByStoredToken(String storedToken) {
+        return dashboardMapper.selectOne(new LambdaQueryWrapper<BiDashboard>()
+                .eq(BiDashboard::getPublishToken, storedToken)
+                .eq(BiDashboard::getIsPublished, 1)
+                .isNull(BiDashboard::getDeletedAt));
     }
 
     public static void assertTokenNotExpired(BiDashboard dashboard) {

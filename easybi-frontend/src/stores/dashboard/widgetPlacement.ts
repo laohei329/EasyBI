@@ -1,7 +1,8 @@
-import type { DashboardLayout, DashboardWidget, TabConfig } from '../../types/dashboard';
+import type { DashboardLayout, DashboardWidget } from '../../types/dashboard';
 import {
   activeLayoutWidgets,
   defaultWidgetSize,
+  patchTabPaneInLayout,
   type GridPlacement,
   withWidgetMinSizes,
 } from '../../utils/dashboardLayoutUtils';
@@ -75,22 +76,10 @@ export function insertIntoTabPane(
   tabKey: string,
   widget: DashboardWidget,
 ): DashboardLayout {
-  const widgets = layoutConfig.widgets.map((w) => {
-    if (w.id !== tabWidgetId || w.type !== 'tab') return w;
-    const cfg = (w.config ?? {}) as TabConfig;
-    return {
-      ...w,
-      config: {
-        ...cfg,
-        tabs: (cfg.tabs ?? []).map((tab) =>
-          tab.key === tabKey
-            ? { ...tab, widgets: [...(tab.widgets ?? []), widget] }
-            : tab,
-        ),
-      },
-    };
-  });
-  return { ...layoutConfig, widgets };
+  return patchTabPaneInLayout(layoutConfig, tabWidgetId, tabKey, (widgets) => [
+    ...widgets,
+    widget,
+  ]);
 }
 
 export function updateTabPaneWidgets(
@@ -99,18 +88,5 @@ export function updateTabPaneWidgets(
   tabKey: string,
   paneWidgets: DashboardWidget[],
 ): DashboardLayout {
-  const widgets = layoutConfig.widgets.map((w) => {
-    if (w.id !== tabWidgetId || w.type !== 'tab') return w;
-    const cfg = (w.config ?? {}) as TabConfig;
-    return {
-      ...w,
-      config: {
-        ...cfg,
-        tabs: (cfg.tabs ?? []).map((tab) =>
-          tab.key === tabKey ? { ...tab, widgets: paneWidgets } : tab,
-        ),
-      },
-    };
-  });
-  return { ...layoutConfig, widgets };
+  return patchTabPaneInLayout(layoutConfig, tabWidgetId, tabKey, () => paneWidgets);
 }

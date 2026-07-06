@@ -2,7 +2,7 @@
 
 轻量级 BI 仪表盘：Spring Boot + React/Vite，元库 JDBC（MySQL / PostgreSQL / Oracle / SQL Server + Flyway 多方言迁移）。
 
-**后端分层**：`easybi-common` → `easybi-metadata`（Adapter）→ `easybi-query`（QueryEngine / 缓存契约）→ `easybi-server`（含 `validation/layout|security`）。详见 [architecture.md v1.7](docs/architecture.md)。
+**后端分层**：`easybi-common` → `easybi-metadata`（Adapter）→ `easybi-query`（QueryEngine / 缓存契约）→ `easybi-server`（含 `validation/layout|security`）。详见 [architecture.md v1.9](docs/architecture.md)。
 
 ## 前置
 
@@ -48,17 +48,17 @@
 ## 能力概览（MVP+）
 
 - 数据源 / 数据集 / 仪表盘（拖拽设计器、版本回滚、回收站）
-- 资源 ACL（仪表盘 / 数据集 / 数据源）、操作与查询审计（`/admin/audit`）  
+- 资源 ACL（仪表盘 / 数据集 / 数据源）、用户/角色管理（`/admin/users`、`/admin/roles`）、操作与查询审计（`/admin/audit`）  
   **仅系统管理员**（内置 `role-admin`）可绕过资源 ACL；其余用户须在资源上配置显式授权（deny 优先）。
-- 公开发布（`requireAuth`、链接过期、`publishSafe` 数据集白名单）
-- 多租户平台管理（`platform:manage`）
+- 公开发布（`publish_token` 公开链接、可选过期；layout、查数与筛选 field-values 均需登录）
+- 查询 L2 缓存（Redis）：Key 含 user + dataset；失效时 bump generation 防脏写；数据源/仪表盘/ACL 变更自动 evict（见 architecture §6.7）
 - **prod**：Redis 必填；反代需配置 `EASYBI_TRUSTED_PROXIES`（CIDR）
 
 ## 更多文档
 
 | 文档 | 说明 |
 |------|------|
-| [docs/architecture.md](docs/architecture.md) | 架构与 API 契约（SSOT，**v1.7**） |
+| [docs/architecture.md](docs/architecture.md) | 架构与 API 契约（SSOT，**v1.9**） |
 | [docs/demo-runbook.md](docs/demo-runbook.md) | 演示与日常编辑 |
 | [docs/development-standards.md](docs/development-standards.md) | 开发规范 |
 | [docs/component-audit.md](docs/component-audit.md) | 图表/布局配置校验契约 |

@@ -5,6 +5,7 @@ import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.security.DashboardAccessPolicy;
 import com.easybi.server.security.EasyBiUserDetails;
 import com.easybi.server.security.JwtWebSocketHandshakeInterceptor;
+import com.easybi.server.security.LiveSessionAuthorityService;
 import com.easybi.server.service.PublishedDashboardAccess;
 import com.easybi.server.service.query.PublishedDashboardQueryService;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +26,8 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -35,20 +38,24 @@ class DashboardSubscribeAuthorizerTest {
     @Mock DashboardAccessPolicy dashboardAccessPolicy;
     @Mock PublishedDashboardAccess publishedDashboardAccess;
     @Mock PublishedDashboardQueryService publishedDashboardQueryService;
+    @Mock LiveSessionAuthorityService liveSessionAuthorityService;
 
     DashboardSubscribeAuthorizer authorizer;
 
     @BeforeEach
     void setUp() {
         authorizer = new DashboardSubscribeAuthorizer(
-                dashboardAccessPolicy, publishedDashboardAccess, publishedDashboardQueryService);
+                dashboardAccessPolicy,
+                publishedDashboardAccess,
+                publishedDashboardQueryService,
+                liveSessionAuthorityService);
     }
 
     @Test
     void allowsPublicSubscribeWhenPublishTokenMatchesAndMetadataAccessPasses() {
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
-        when(publishedDashboardAccess.requireByPublishToken("pub-1")).thenReturn(dashboard);
+        when(publishedDashboardAccess.requireByPublishToken(eq("pub-1"), isNull())).thenReturn(dashboard);
         Map<String, Object> sessionAttributes = Map.of(
                 JwtWebSocketHandshakeInterceptor.SESSION_PUBLISH_TOKEN_KEY, "pub-1");
 
@@ -73,7 +80,7 @@ class DashboardSubscribeAuthorizerTest {
     void rejectsPublicSubscribeWhenMetadataAccessFails() {
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
-        when(publishedDashboardAccess.requireByPublishToken("pub-1")).thenReturn(dashboard);
+        when(publishedDashboardAccess.requireByPublishToken(eq("pub-1"), isNull())).thenReturn(dashboard);
         doThrow(new BizException(403, "Access denied by resource ACL"))
                 .when(publishedDashboardQueryService).requirePublishedMetadataAccess(dashboard);
         Map<String, Object> sessionAttributes = Map.of(
@@ -92,12 +99,18 @@ class DashboardSubscribeAuthorizerTest {
     }
 
     @Test
-    void delegatesDashboardSubscribeToAccessPolicy() {
+    void delegatesDashboardSubscribeToAccessPolicyWithLiveUser() {
         EasyBiUserDetails user = new EasyBiUserDetails(
                 "user-1", "admin", "",
                 List.of("admin"), List.of("role-admin"),
                 List.of("dashboard:view"),
                 true, null, true);
+        EasyBiUserDetails liveUser = new EasyBiUserDetails(
+                "user-1", "admin", "",
+                List.of("admin"), List.of("role-admin"),
+                List.of("dashboard:view", "audit:view"),
+                true, null, true);
+        when(liveSessionAuthorityService.resolveAuthenticationDetails("user-1")).thenReturn(liveUser);
         Map<String, Object> sessionAttributes = Map.of(
                 JwtWebSocketHandshakeInterceptor.SESSION_USER_KEY, user);
 
@@ -105,6 +118,7 @@ class DashboardSubscribeAuthorizerTest {
                 DashboardEventPublisher.TOPIC_PREFIX + "dash-1",
                 sessionAttributes));
 
+        verify(liveSessionAuthorityService).resolveAuthenticationDetails("user-1");
         verify(dashboardAccessPolicy).requireView("dash-1");
     }
 
@@ -115,6 +129,7 @@ class DashboardSubscribeAuthorizerTest {
                 List.of("viewer"), List.of("role-viewer"),
                 List.of("dashboard:view"),
                 true, null, false);
+        when(liveSessionAuthorityService.resolveAuthenticationDetails("user-1")).thenReturn(user);
         Map<String, Object> sessionAttributes = Map.of(
                 JwtWebSocketHandshakeInterceptor.SESSION_USER_KEY, user);
         doThrow(new BizException(403, "Forbidden"))
@@ -129,12 +144,13 @@ class DashboardSubscribeAuthorizerTest {
     void allowsPublicSubscribeWhenAuthenticatedUserHasMatchingPublishToken() {
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
-        when(publishedDashboardAccess.requireByPublishToken("pub-1")).thenReturn(dashboard);
+        when(publishedDashboardAccess.requireByPublishToken(eq("pub-1"), isNull())).thenReturn(dashboard);
         EasyBiUserDetails user = new EasyBiUserDetails(
                 "user-1", "viewer", "",
                 List.of("viewer"), List.of("role-viewer"),
                 List.of("dashboard:view"),
                 true, null, false);
+        when(liveSessionAuthorityService.resolveAuthenticationDetails("user-1")).thenReturn(user);
         Map<String, Object> sessionAttributes = Map.of(
                 JwtWebSocketHandshakeInterceptor.SESSION_PUBLISH_TOKEN_KEY, "pub-1",
                 JwtWebSocketHandshakeInterceptor.SESSION_USER_KEY, user);
@@ -143,6 +159,7 @@ class DashboardSubscribeAuthorizerTest {
                 DashboardEventPublisher.PUBLIC_TOPIC_PREFIX + "pub-1",
                 sessionAttributes)));
 
+        verify(liveSessionAuthorityService).resolveAuthenticationDetails("user-1");
         verify(publishedDashboardQueryService).requirePublishedMetadataAccess(dashboard);
     }
 

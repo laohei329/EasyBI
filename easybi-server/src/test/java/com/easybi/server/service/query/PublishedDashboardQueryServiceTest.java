@@ -1,10 +1,10 @@
 package com.easybi.server.service.query;
 
 import com.easybi.common.exception.BizException;
+import com.easybi.server.dto.DashboardQueryRequest;
 import com.easybi.server.entity.BiDashboard;
-import com.easybi.server.mapper.BiDashboardMapper;
 import com.easybi.server.security.EasyBiUserDetails;
-import com.easybi.server.security.ResourceAccessService;
+import com.easybi.server.security.DashboardAccessPolicy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,17 +18,18 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class PublishedDashboardQueryServiceTest {
 
     @Mock
-    BiDashboardMapper dashboardMapper;
-    @Mock
-    ResourceAccessService resourceAccessService;
+    DashboardAccessPolicy dashboardAccessPolicy;
     @Mock
     DashboardQueryService dashboardQueryService;
 
@@ -38,7 +39,7 @@ class PublishedDashboardQueryServiceTest {
     void setUp() {
         SecurityContextHolder.clearContext();
         service = new PublishedDashboardQueryService(
-                dashboardMapper, new ObjectMapper(), resourceAccessService, dashboardQueryService);
+                new ObjectMapper(), dashboardAccessPolicy, dashboardQueryService);
     }
 
     @AfterEach
@@ -47,41 +48,63 @@ class PublishedDashboardQueryServiceTest {
     }
 
     @Test
-    void requirePublishedMetadataAccess_anonymousPublic_delegatesAnonymousAcl() {
-        BiDashboard dashboard = published(false);
+    void queryPublishedDashboard_unauthenticated_throws401() {
+        BiDashboard dashboard = published();
 
-        assertDoesNotThrow(() -> service.requirePublishedMetadataAccess(dashboard));
-
-        verify(resourceAccessService).requireAnonymousPublishedAccess(dashboard);
+        BizException ex = assertThrows(BizException.class,
+                () -> service.queryPublishedDashboard(dashboard, new DashboardQueryRequest(
+                        null, null, null, null, null, null, null, null)));
+        assertEquals(401, ex.getCode());
     }
 
     @Test
-    void requirePublishedMetadataAccess_anonymousPublic_deniedByAcl() {
-        BiDashboard dashboard = published(false);
-        doThrow(new BizException(403, "This dashboard requires authentication"))
-                .when(resourceAccessService).requireAnonymousPublishedAccess(dashboard);
+    void queryPublishedDashboard_authenticated_delegatesQuery() {
+        BiDashboard dashboard = published();
+        dashboard.setLayoutConfig("{}");
+        authenticateViewer();
+        when(dashboardQueryService.queryDashboardWithLayout(eq("dash-1"), any(), any()))
+                .thenReturn(List.of());
 
-        assertThrows(BizException.class, () -> service.requirePublishedMetadataAccess(dashboard));
+        assertDoesNotThrow(() -> service.queryPublishedDashboard(dashboard, new DashboardQueryRequest(
+                null, null, null, null, null, null, null, null)));
+
+        verify(dashboardAccessPolicy).requirePublishedView(dashboard);
+        verify(dashboardQueryService).queryDashboardWithLayout(eq("dash-1"), any(), any());
     }
 
     @Test
-    void requirePublishedMetadataAccess_authenticatedPublic_delegatesPublishedViewAcl() {
-        BiDashboard dashboard = published(false);
+    void queryPublishedDashboard_dashboardDeny_propagatesFromPublishedView() {
+        BiDashboard dashboard = published();
+        dashboard.setLayoutConfig("{}");
+        authenticateViewer();
+        org.mockito.Mockito.doThrow(new BizException(403, "Access denied by resource ACL"))
+                .when(dashboardAccessPolicy).requirePublishedView(dashboard);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.queryPublishedDashboard(dashboard, new DashboardQueryRequest(
+                        null, null, null, null, null, null, null, null)));
+        assertEquals(403, ex.getCode());
+        verify(dashboardQueryService, org.mockito.Mockito.never())
+                .queryDashboardWithLayout(any(), any(), any());
+    }
+
+    @Test
+    void requirePublishedMetadataAccess_unauthenticated_throws401() {
+        BiDashboard dashboard = published();
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.requirePublishedMetadataAccess(dashboard));
+        assertEquals(401, ex.getCode());
+    }
+
+    @Test
+    void requirePublishedMetadataAccess_authenticated_delegatesDashboardViewAcl() {
+        BiDashboard dashboard = published();
         authenticateViewer();
 
         assertDoesNotThrow(() -> service.requirePublishedMetadataAccess(dashboard));
 
-        verify(resourceAccessService).requirePublishedDashboardView(dashboard);
-    }
-
-    @Test
-    void requirePublishedMetadataAccess_requireAuth_delegatesPublishedViewAcl() {
-        BiDashboard dashboard = published(true);
-        authenticateViewer();
-
-        assertDoesNotThrow(() -> service.requirePublishedMetadataAccess(dashboard));
-
-        verify(resourceAccessService).requirePublishedDashboardView(dashboard);
+        verify(dashboardAccessPolicy).requirePublishedView(dashboard);
     }
 
     private static void authenticateViewer() {
@@ -94,11 +117,10 @@ class PublishedDashboardQueryServiceTest {
                 new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
     }
 
-    private static BiDashboard published(boolean requireAuth) {
+    private static BiDashboard published() {
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
         dashboard.setIsPublished(1);
-        dashboard.setPublishConfig("{\"requireAuth\":" + requireAuth + "}");
         return dashboard;
     }
 }

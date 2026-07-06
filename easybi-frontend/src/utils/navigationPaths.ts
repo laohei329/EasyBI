@@ -1,7 +1,8 @@
-import { EXPORT_TASKS_PATH } from '../constants/publicPublish';
 import { PERMISSIONS } from '../constants/permissions';
 import type { AuthUser } from '../stores/useAuthStore';
 import { hasPermission } from '../stores/useAuthStore';
+
+export const EXPORT_TASKS_PATH = '/export/tasks';
 
 /** 侧栏与默认首页共用的可访问路由（按优先级排序）。 */
 export function listAppNavigationPaths(user: AuthUser | null): string[] {

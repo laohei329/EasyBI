@@ -3,7 +3,7 @@ import { message } from 'antd';
 import { useState } from 'react';
 import { createDataset, deleteDataset, fetchDatasets, previewDataset, updateDataset } from '../../api/dataset';
 import { fetchDataSources } from '../../api/datasource';
-import { invalidateDatasets, queryKeys } from '../../api/queryKeys';
+import { invalidateAfterDatasetMutation } from '../../api/queryKeys';
 import { axiosErrorMessage } from '../../api/request';
 import type { Dataset, DatasetRequest } from '../../types/dataset';
 import { normalizeDatasetSubmit } from './datasetFormUtils';
@@ -41,7 +41,7 @@ export function useDatasetPageActions() {
       message.success(editing ? '保存成功' : '创建成功');
       setModalOpen(false);
       setEditing(null);
-      invalidateDatasets(queryClient);
+      invalidateAfterDatasetMutation(queryClient);
     },
     onError: (e: unknown) => message.error(axiosErrorMessage(e)),
   });
@@ -50,7 +50,7 @@ export function useDatasetPageActions() {
     mutationFn: (id: string) => deleteDataset(id),
     onSuccess: () => {
       message.success('已删除');
-      invalidateDatasets(queryClient);
+      invalidateAfterDatasetMutation(queryClient);
     },
     onError: (e: unknown) => message.error(axiosErrorMessage(e)),
     onSettled: () => setDeletingId(null),

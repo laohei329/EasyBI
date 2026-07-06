@@ -47,9 +47,14 @@ export default function DashboardFreeCanvas({
   onDrillClear,
   onTabPaneLayoutChange,
   onTabPaneLayoutCommit,
+  fieldValuesLoader,
+  fieldValuesQueryKeyPrefix,
+  filterQueryScope,
+  rootLayout: rootLayoutProp,
   snapEnabled = true,
   showGridLines = false,
 }: Props) {
+  const rootLayout = rootLayoutProp ?? layout;
   const containerRef = useRef<HTMLDivElement>(null);
 
   const designWidth = layout.grid?.designWidth ?? width;
@@ -214,6 +219,11 @@ export default function DashboardFreeCanvas({
                   onDrillClear,
                   onTabPaneLayoutChange,
                   onTabPaneLayoutCommit,
+                  fieldValuesLoader,
+                  fieldValuesQueryKeyPrefix,
+                  filterQueryScope,
+                  layoutMode,
+                  rootLayout,
                 }),
               )}
             </div>

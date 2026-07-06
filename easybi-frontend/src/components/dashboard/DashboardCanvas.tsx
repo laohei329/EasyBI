@@ -64,7 +64,12 @@ export default function DashboardCanvas({
   onDrillClear,
   onTabPaneLayoutChange,
   onTabPaneLayoutCommit,
+  fieldValuesLoader,
+  fieldValuesQueryKeyPrefix,
+  filterQueryScope,
+  rootLayout: rootLayoutProp,
 }: DashboardCanvasProps) {
+  const rootLayout = rootLayoutProp ?? layout;
   const containerRef = useRef<HTMLDivElement>(null);
   const prevWidgetsRef = useRef<DashboardWidget[]>([]);
   const [snapGuides, setSnapGuides] = useState<SnapGuideLine[]>([]);
@@ -196,6 +201,10 @@ export default function DashboardCanvas({
           onDrillClear,
           onTabPaneLayoutChange,
           onTabPaneLayoutCommit,
+          fieldValuesLoader,
+          fieldValuesQueryKeyPrefix,
+          filterQueryScope,
+          rootLayout,
           snapEnabled,
           showGridLines: showLines,
         }}
@@ -287,6 +296,11 @@ export default function DashboardCanvas({
               onDrillClear,
               onTabPaneLayoutChange,
               onTabPaneLayoutCommit,
+              fieldValuesLoader,
+              fieldValuesQueryKeyPrefix,
+              filterQueryScope,
+              layoutMode,
+              rootLayout,
             }),
           );
         })}

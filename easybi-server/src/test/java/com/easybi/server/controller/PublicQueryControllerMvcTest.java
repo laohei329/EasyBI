@@ -54,17 +54,30 @@ class PublicQueryControllerMvcTest {
         BiDashboard dashboard = new BiDashboard();
         dashboard.setId("dash-1");
         dashboard.setIsPublished(1);
-        dashboard.setPublishConfig("{\"requireAuth\":false}");
         return dashboard;
     }
 
     @Test
-    void query_successWhenAnonymousAllowed() throws Exception {
+    void query_returns401WhenAnonymous() throws Exception {
         BiDashboard dashboard = publishedDashboard();
         when(clientIpResolver.resolve(any())).thenReturn("127.0.0.1");
         when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
-        when(publishedDashboardQueryService.queryPublishedDashboard(
-                eq(dashboard), any(), any(), any()))
+        when(publishedDashboardQueryService.queryPublishedDashboard(eq(dashboard), any()))
+                .thenThrow(new BizException(401, "Authentication required to query dashboards"));
+
+        mockMvc.perform(post("/api/v1/public/dashboards/" + VALID_PUBLISH_TOKEN + "/query")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Authentication required to query dashboards"));
+    }
+
+    @Test
+    void query_successWhenAuthenticated() throws Exception {
+        BiDashboard dashboard = publishedDashboard();
+        when(clientIpResolver.resolve(any())).thenReturn("127.0.0.1");
+        when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
+        when(publishedDashboardQueryService.queryPublishedDashboard(eq(dashboard), any()))
                 .thenReturn(List.of(ChartQueryResult.success("c1", List.of(), List.of(), 1, false)));
 
         mockMvc.perform(post("/api/v1/public/dashboards/" + VALID_PUBLISH_TOKEN + "/query")
@@ -73,32 +86,15 @@ class PublicQueryControllerMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].chartId").value("c1"));
 
-        verify(publishedDashboardQueryService).requirePublishedQueryAuth(dashboard);
+        verify(publishedDashboardQueryService).queryPublishedDashboard(eq(dashboard), any());
     }
 
     @Test
-    void query_returns401WhenRequireAuthAndAnonymous() throws Exception {
-        BiDashboard dashboard = publishedDashboard();
-        dashboard.setPublishConfig("{\"requireAuth\":true}");
-        when(clientIpResolver.resolve(any())).thenReturn("127.0.0.1");
-        when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
-        doThrow(new BizException(401, "Authentication required for this published dashboard"))
-                .when(publishedDashboardQueryService).requirePublishedQueryAuth(dashboard);
-
-        mockMvc.perform(post("/api/v1/public/dashboards/" + VALID_PUBLISH_TOKEN + "/query")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.message").value("Authentication required for this published dashboard"));
-    }
-
-    @Test
-    void query_returns403WhenAclDeniesAnonymous() throws Exception {
+    void query_returns403WhenAclDenies() throws Exception {
         BiDashboard dashboard = publishedDashboard();
         when(clientIpResolver.resolve(any())).thenReturn("127.0.0.1");
         when(publishedDashboardAccess.requireByPublishToken(VALID_PUBLISH_TOKEN, "127.0.0.1")).thenReturn(dashboard);
-        when(publishedDashboardQueryService.queryPublishedDashboard(
-                eq(dashboard), any(), any(), any()))
+        when(publishedDashboardQueryService.queryPublishedDashboard(eq(dashboard), any()))
                 .thenThrow(new BizException(403, "This dashboard requires authentication"));
 
         mockMvc.perform(post("/api/v1/public/dashboards/" + VALID_PUBLISH_TOKEN + "/query")

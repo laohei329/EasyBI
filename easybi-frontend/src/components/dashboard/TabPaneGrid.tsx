@@ -59,6 +59,11 @@ export default function TabPaneGrid({
         drillStacks={ctx.drillStacks}
         onDrillPop={ctx.onDrillPop}
         onDrillClear={ctx.onDrillClear}
+        fieldValuesLoader={ctx.fieldValuesLoader}
+        fieldValuesQueryKeyPrefix={ctx.fieldValuesQueryKeyPrefix}
+        filterQueryScope={ctx.filterQueryScope}
+        layoutMode={ctx.layoutMode}
+        rootLayout={ctx.rootLayout}
         compactTypeOverride={null}
         nested
       />

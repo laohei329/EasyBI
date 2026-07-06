@@ -29,6 +29,8 @@ export type UseDashboardWebSocketOptions = {
   publishToken?: string;
   /** 已登录订阅（Cookie 随 WebSocket 握手发送） */
   authenticated?: boolean;
+  /** 为 false 时不建立连接（公开页未登录时应关闭） */
+  enabled?: boolean;
   currentUsername?: string;
   onUpdated: (event: DashboardWsEvent) => void;
 };
@@ -77,11 +79,21 @@ export function parseDashboardWsEvent(body: string): DashboardWsEvent | null {
 }
 
 export function useDashboardWebSocket(options: UseDashboardWebSocketOptions) {
-  const { dashboardId, publishToken, authenticated, currentUsername, onUpdated } = options;
+  const {
+    dashboardId,
+    publishToken,
+    authenticated,
+    enabled = true,
+    currentUsername,
+    onUpdated,
+  } = options;
   const onUpdatedRef = useRef(onUpdated);
   onUpdatedRef.current = onUpdated;
+  const subscriptionRef = useRef<{ unsubscribe: () => void } | null>(null);
 
   useEffect(() => {
+    if (!enabled) return undefined;
+
     const url = wsUrl(publishToken, authenticated);
     if (!url) return undefined;
 
@@ -94,7 +106,8 @@ export function useDashboardWebSocket(options: UseDashboardWebSocketOptions) {
       heartbeatIncoming: 10000,
       heartbeatOutgoing: 10000,
       onConnect: () => {
-        client.subscribe(topic, (message) => {
+        subscriptionRef.current?.unsubscribe();
+        subscriptionRef.current = client.subscribe(topic, (message) => {
           const event = parseEvent(message);
           if (event?.type !== 'DASHBOARD_UPDATED') return;
           if (
@@ -111,7 +124,9 @@ export function useDashboardWebSocket(options: UseDashboardWebSocketOptions) {
 
     client.activate();
     return () => {
+      subscriptionRef.current?.unsubscribe();
+      subscriptionRef.current = null;
       void client.deactivate();
     };
-  }, [dashboardId, publishToken, authenticated, currentUsername]);
+  }, [dashboardId, publishToken, authenticated, enabled, currentUsername]);
 }

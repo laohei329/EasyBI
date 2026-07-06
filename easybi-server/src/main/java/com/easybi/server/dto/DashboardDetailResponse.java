@@ -10,7 +10,6 @@ public record DashboardDetailResponse(
         String description,
         int version,
         boolean published,
-        boolean publishRequireAuth,
         String publishToken,
         JsonNode layoutConfig,
         JsonNode themeConfig,

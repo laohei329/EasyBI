@@ -18,7 +18,7 @@ import type {
   WebConfig,
 } from '../../types/dashboard';
 import type { GridPlacement } from '../../utils/dashboardLayoutUtils';
-import { defaultWidgetSize, patchWidgetInLayout, withWidgetMinSizes } from '../../utils/dashboardLayoutUtils';
+import { defaultWidgetSize, collectWidgetDescendants, findLayoutWidget, patchWidgetInLayout, purgeLayoutReferences, removeWidgetFromLayout, withWidgetMinSizes } from '../../utils/dashboardLayoutUtils';
 import { isKpiChart, resolveKpiWidgetBounds } from '../../utils/kpiWidgetLayout';
 import { applyFreeWidgetPlacement, isFreePositionMode } from '../../utils/layoutFree';
 import { parseTabConfig } from '../../utils/widgetConfig';
@@ -175,7 +175,12 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
     },
 
     setTabActiveKey: (tabWidgetId: string, tabKey: string) => {
-      set({ tabActiveKeys: { ...get().tabActiveKeys, [tabWidgetId]: tabKey } });
+      set({
+        tabActiveKeys: { ...get().tabActiveKeys, [tabWidgetId]: tabKey },
+        linkageFilter: null,
+        linkageHighlight: null,
+        drillStacks: {},
+      });
     },
 
     addTextWidget: (config?: Partial<TextConfig>, placement?: GridPlacement) => {
@@ -316,9 +321,12 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
 
     updateWidgetConfig: (widgetId: string, config: Record<string, unknown>) => {
       get().ensureWidgetEditHistory(widgetId);
-      const widget = get().layoutConfig.widgets.find((w) => w.id === widgetId);
+      const layoutConfig = get().layoutConfig;
+      const widget = findLayoutWidget(layoutConfig, widgetId);
+      if (!widget) return;
+
       let globalFilters = get().globalFilters;
-      if (widget?.type === 'filter' && typeof config.fieldName === 'string' && config.fieldName) {
+      if (widget.type === 'filter' && typeof config.fieldName === 'string' && config.fieldName) {
         const fieldName = config.fieldName;
         const existing = globalFilters.find((f) => f.widgetId === widgetId);
         if (existing) {
@@ -331,17 +339,18 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
           globalFilters = [...globalFilters, { widgetId, fieldName, value: '', valueTo: '' }];
         }
       }
-      const widgets = get().layoutConfig.widgets.map((w) =>
-        w.id === widgetId ? { ...w, config: { ...(w.config as object), ...config } } : w,
-      );
-      set({ layoutConfig: { ...get().layoutConfig, widgets }, globalFilters, dirty: true });
+
+      const nextLayout = patchWidgetInLayout(layoutConfig, widgetId, {
+        config: { ...(widget.config as object), ...config },
+      });
+      set({ layoutConfig: nextLayout, globalFilters, dirty: true });
     },
 
     updateWidgetLinkage: (
       widgetId: string,
       patch: {
         linkageOutput?: import('../../types/dashboard').LinkageRule[];
-        linkageInput?: import('../../types/dashboard').LinkageRule[];
+        linkageScope?: import('../../types/dashboard').LinkageScope;
       },
     ) => {
       get().ensureWidgetEditHistory(widgetId);
@@ -351,37 +360,44 @@ export function createWidgetActions(set: DashboardSetState, get: DashboardGetSta
 
     removeWidget: (widgetId: string) => {
       commitHistorySnapshot(get, set);
-      const widget = get().layoutConfig.widgets.find((w) => w.id === widgetId);
-      let charts = get().charts;
-      if (widget?.type === 'chart' && widget.refId) {
-        charts = charts.filter((c) => c.id !== widget.refId);
+      const layoutConfig = get().layoutConfig;
+      const widget = findLayoutWidget(layoutConfig, widgetId);
+      if (!widget) return;
+
+      const chartsBefore = get().charts;
+      const toRemove = collectWidgetDescendants(widget);
+      const removedWidgetIds = new Set(toRemove.map((w) => w.id));
+
+      const removedChartIds = new Set<string>();
+      for (const w of toRemove) {
+        if (w.type !== 'chart') continue;
+        const chartId = w.refId ?? chartsBefore.find((c) => c.widgetId === w.id)?.id;
+        if (chartId) removedChartIds.add(chartId);
       }
-      let globalFilters = get().globalFilters;
-      if (widget?.type === 'filter') {
-        globalFilters = globalFilters.filter((f) => f.widgetId !== widgetId);
+      let charts = chartsBefore.filter((c) => !removedChartIds.has(c.id));
+
+      let globalFilters = get().globalFilters.filter((f) => !removedWidgetIds.has(f.widgetId));
+
+      let nextLayout = removeWidgetFromLayout(layoutConfig, widgetId);
+      for (const w of toRemove) {
+        const removedChartId =
+          w.type === 'chart'
+            ? (w.refId ?? chartsBefore.find((c) => c.widgetId === w.id)?.id)
+            : undefined;
+        nextLayout = purgeLayoutReferences(nextLayout, w.id, removedChartId);
       }
-      const widgets = get().layoutConfig.widgets
-        .filter((w) => w.id !== widgetId)
-        .map((w) => {
-          if (w.type !== 'tab') return w;
-          const cfg = parseTabConfig(w.config);
-          return {
-            ...w,
-            config: {
-              ...cfg,
-              tabs: (cfg.tabs ?? []).map((tab) => ({
-                ...tab,
-                widgetIds: (tab.widgetIds ?? []).filter((id) => id !== widgetId),
-              })),
-            },
-          };
-        });
+      nextLayout = syncLayoutWidgets(nextLayout, charts);
+
       set({
         charts,
         globalFilters,
-        layoutConfig: { ...get().layoutConfig, widgets },
+        layoutConfig: nextLayout,
         selectedWidgetId: get().selectedWidgetId === widgetId ? null : get().selectedWidgetId,
-        configWidgetId: get().configWidgetId === widgetId ? null : get().configWidgetId,
+        selectedWidgetIds: get().selectedWidgetIds.filter((id) => !removedWidgetIds.has(id)),
+        configWidgetId:
+          get().configWidgetId && removedWidgetIds.has(get().configWidgetId!)
+            ? null
+            : get().configWidgetId,
         dirty: true,
       });
       recordCurrentHistory(get, set);

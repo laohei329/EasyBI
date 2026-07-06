@@ -9,6 +9,7 @@ import com.easybi.server.mapper.BiRoleMapper;
 import com.easybi.server.mapper.BiUserRoleMapper;
 import com.easybi.server.security.RolePermissionResolver;
 import com.easybi.server.security.UserContextService;
+import com.easybi.server.service.query.QueryCacheInvalidator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,6 +41,8 @@ class RoleAdminServiceBuiltinTest {
     RolePermissionResolver permissionResolver;
     @Mock
     ObjectMapper objectMapper;
+    @Mock
+    QueryCacheInvalidator queryCacheInvalidator;
 
     @InjectMocks
     RoleAdminService roleAdminService;

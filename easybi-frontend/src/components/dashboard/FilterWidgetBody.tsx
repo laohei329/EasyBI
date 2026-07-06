@@ -9,6 +9,8 @@ import type { GlobalFilterValue } from '../../stores/useDashboardStore';
 import { selectFilterValues } from '../../utils/globalFilterState';
 import { isRangeFilter } from '../../utils/filterRangeUtils';
 import { resolveFilterCascadeQuery } from '../../utils/filterCascade';
+import type { FilterFieldValuesLoader } from '../../utils/filterFieldValues';
+import type { DashboardQueryScopeOptions } from '../../utils/dashboardQueryScope';
 import {
   buildTreeFromFieldValues,
   sanitizeTreeCheckedValues,
@@ -32,6 +34,11 @@ interface Props {
     valueTo?: string,
     values?: string[],
   ) => void;
+  fieldValuesLoader?: FilterFieldValuesLoader;
+  fieldValuesQueryKeyPrefix?: readonly unknown[];
+  filterQueryScope?: DashboardQueryScopeOptions;
+  /** 级联父级查找用全量 layout（Tab 内嵌时与 layout 不同） */
+  rootLayout?: DashboardLayout;
 }
 
 function FilterFieldRow({
@@ -76,14 +83,19 @@ export default function FilterWidgetBody({
   widgetId,
   editable,
   onFilterChange,
+  fieldValuesLoader,
+  fieldValuesQueryKeyPrefix,
+  filterQueryScope,
+  rootLayout,
 }: Props) {
   const filterType = cfg.filterType ?? 'select';
 
   const requiresCascade = !!cfg.cascadeFrom?.widgetId;
+  const cascadeLayout = rootLayout ?? layout;
   const cascadeQuery = useMemo(() => {
-    if (!layout || !requiresCascade) return null;
-    return resolveFilterCascadeQuery(cfg, layout, globalFilters);
-  }, [cfg, layout, globalFilters, requiresCascade]);
+    if (!cascadeLayout || !requiresCascade) return null;
+    return resolveFilterCascadeQuery(cfg, cascadeLayout, globalFilters, filterQueryScope);
+  }, [cfg, cascadeLayout, globalFilters, requiresCascade, filterQueryScope]);
 
   const cascadeBlocked = requiresCascade && !cascadeQuery;
   /** editable 仅控制布局拖拽；筛选交互由 onFilterChange 决定是否可用 */
@@ -98,6 +110,8 @@ export default function FilterWidgetBody({
     filterType === 'tree' ? cfg.treeParentField : undefined,
     cascadeQuery,
     requiresCascade,
+    fieldValuesLoader,
+    fieldValuesQueryKeyPrefix,
   );
 
   const selectOptions = useMemo(() => {

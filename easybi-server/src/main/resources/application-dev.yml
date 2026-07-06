@@ -47,9 +47,9 @@ easybi:
   security:
     datasource-allow-localhost: true
   jwt:
-    secret: ${JWT_SECRET:giktokgikin}
+    secret: ${JWT_SECRET:dev-easybi-jwt-secret-change-me-32chars-min}
   crypto:
-    secret-key: ${CRYPTO_SECRET_KEY:giktokgikin}
+    secret-key: ${CRYPTO_SECRET_KEY:dev-easybi-crypto-key-change-me-32chars}
 
 logging:
   level:

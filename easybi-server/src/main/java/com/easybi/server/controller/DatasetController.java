@@ -16,7 +16,8 @@ import java.util.List;
 /**
  * 数据集 CRUD / 预览 / 字段值查询。
  * <p>方案 A：Controller 注解为全局 RBAC 最低进门；资源 edit/manage ACL 在 {@link DatasetService} 中强制
- *（如 update/preview → edit，delete → manage；create 另需数据源 edit ACL）。
+ *（如 update/preview → edit ACL，delete → manage ACL；create 另需数据源 edit ACL）。
+ * delete 在 Controller 层另需全局 {@code dataset:manage}。
  */
 @RestController
 @RequestMapping("/api/v1/datasets")
@@ -53,7 +54,7 @@ public class DatasetController {
     }
 
     @DeleteMapping("/{id}")
-    @RequirePermission(Permissions.DATASET_VIEW)
+    @RequirePermission(Permissions.DATASET_MANAGE)
     public R<Void> delete(@PathVariable("id") String id) {
         datasetService.delete(id);
         return R.ok(null);

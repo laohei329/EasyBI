@@ -55,7 +55,7 @@ public final class DevDatabaseBootstrap {
             System.out.println("[EasyBI] 元库连接校验通过");
         } catch (Exception e) {
             throw new IllegalStateException(
-                    "[EasyBI] 元数据库不可用（请先创建库并执行 Flyway：scripts/init-db.ps1 或 sql/local-dev-mysql-setup.sql）。"
+                    "[EasyBI] 元数据库不可用（请先创建库并执行 Flyway：scripts/init-db.ps1）。"
                             + " 原因: " + e.getMessage(),
                     e);
         }

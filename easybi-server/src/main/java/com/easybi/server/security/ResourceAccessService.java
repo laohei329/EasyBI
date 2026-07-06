@@ -3,9 +3,15 @@ package com.easybi.server.security;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.easybi.common.constants.BuiltinRoles;
 import com.easybi.common.exception.BizException;
+import com.easybi.server.entity.BiChart;
 import com.easybi.server.entity.BiDashboard;
+import com.easybi.server.entity.BiDataset;
 import com.easybi.server.entity.BiResourcePermission;
+import com.easybi.server.mapper.BiChartMapper;
 import com.easybi.server.mapper.BiResourcePermissionMapper;
+import com.easybi.server.validation.layout.DashboardFilterFieldPolicy;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -29,18 +35,34 @@ public class ResourceAccessService {
             ResourceAccessService.class.getName() + ".aclCache";
 
     private final BiResourcePermissionMapper permissionMapper;
+    private final BiChartMapper chartMapper;
+    private final ObjectMapper objectMapper;
     private final PermissionChecker permissionChecker;
     private final UserContextService userContextService;
     private final ResourceGuard resourceGuard;
 
     public ResourceAccessService(BiResourcePermissionMapper permissionMapper,
+                                 BiChartMapper chartMapper,
+                                 ObjectMapper objectMapper,
                                  PermissionChecker permissionChecker,
                                  UserContextService userContextService,
                                  ResourceGuard resourceGuard) {
         this.permissionMapper = permissionMapper;
+        this.chartMapper = chartMapper;
+        this.objectMapper = objectMapper;
         this.permissionChecker = permissionChecker;
         this.userContextService = userContextService;
         this.resourceGuard = resourceGuard;
+    }
+
+    /** 公开链接读盘：登录 + 有效 token 上下文即可，仍尊重 deny ACL。 */
+    public void requireDashboardViewViaPublishLink(BiDashboard dashboard) {
+        if (isAdmin()) {
+            return;
+        }
+        if (hasDeny("dashboard", dashboard.getId())) {
+            throw new BizException(403, "Access denied by resource ACL");
+        }
     }
 
     public void requireDashboardView(BiDashboard dashboard) {
@@ -53,16 +75,6 @@ public class ResourceAccessService {
         if (hasAllow("dashboard", dashboard.getId(), "view", "edit", "manage")) {
             return;
         }
-        if ("public".equalsIgnoreCase(dashboard.getPermissionType())) {
-            if (!dashboard.published()) {
-                throw new BizException(403, "Dashboard is not published");
-            }
-            // 无 ACL 时：已发布 public 盘对持 dashboard:view 用户默认可读
-            if (!hasConfiguredAcl("dashboard", dashboard.getId())
-                    && permissionChecker.hasPermission("dashboard:view")) {
-                return;
-            }
-        }
         if (!dashboard.published()) {
             throw new BizException(403, "Dashboard is not published");
         }
@@ -70,31 +82,6 @@ public class ResourceAccessService {
             throw new BizException(403, "Access denied by resource ACL");
         }
         permissionChecker.requirePermission("dashboard:view");
-    }
-
-    /**
-     * 已发布仪表盘经 publishToken 访问：deny/allow 与 {@link #requireDashboardView} 白名单一致。
-     * 不要求全局 dashboard:view（architecture §10.6）；已配置 ACL 且无显式 allow 时拒绝。
-     */
-    public void requirePublishedDashboardView(BiDashboard dashboard) {
-        if (isAdmin()) {
-            return;
-        }
-        if (!dashboard.published()) {
-            throw new BizException(403, "Dashboard is not published");
-        }
-        if (hasDeny("dashboard", dashboard.getId())) {
-            throw new BizException(403, "Access denied by resource ACL");
-        }
-        if (hasAllow("dashboard", dashboard.getId(), "view", "edit", "manage")) {
-            return;
-        }
-        if (currentUser() == null) {
-            throw new BizException(401, "Authentication required for this published dashboard");
-        }
-        if (hasConfiguredAcl("dashboard", dashboard.getId())) {
-            throw new BizException(403, "Access denied by resource ACL");
-        }
     }
 
     public void requireDashboardEdit(BiDashboard dashboard) {
@@ -140,13 +127,6 @@ public class ResourceAccessService {
             }
         }
         requireDashboardEdit(dashboard);
-    }
-
-    /** 匿名公开查询：资源已配置 ACL 时须登录。 */
-    public void requireAnonymousPublishedAccess(BiDashboard dashboard) {
-        if (hasConfiguredAcl("dashboard", dashboard.getId())) {
-            throw new BizException(403, "This dashboard requires authentication");
-        }
     }
 
     /** 列表过滤：当前用户是否可编辑该仪表盘（edit/manage ACL，不抛异常） */
@@ -210,7 +190,17 @@ public class ResourceAccessService {
     }
 
     public void requireDatasetView(String datasetId) {
+        requireDatasetView(datasetId, null);
+    }
+
+    public void requireDatasetView(String datasetId, String linkedDashboardId) {
         if (datasetId == null || datasetId.isBlank()) {
+            return;
+        }
+        String publishDashboardId = PublishedDashboardRequestContext.currentDashboardId();
+        if (publishDashboardId != null
+                && (linkedDashboardId == null || publishDashboardId.equals(linkedDashboardId))) {
+            requireDatasetViewViaPublishLink(publishDashboardId, datasetId);
             return;
         }
         resourceGuard.requireDataset(datasetId);
@@ -263,7 +253,17 @@ public class ResourceAccessService {
     }
 
     public void requireDataSourceView(String sourceId) {
+        requireDataSourceView(sourceId, null);
+    }
+
+    /** @param linkedDatasetId 公开链接查数时传入，用于校验数据源属于该盘引用数据集 */
+    public void requireDataSourceView(String sourceId, String linkedDatasetId) {
         if (sourceId == null || sourceId.isBlank()) {
+            return;
+        }
+        String publishDashboardId = PublishedDashboardRequestContext.currentDashboardId();
+        if (publishDashboardId != null && linkedDatasetId != null && !linkedDatasetId.isBlank()) {
+            requireDataSourceViewViaPublishLink(publishDashboardId, sourceId, linkedDatasetId);
             return;
         }
         resourceGuard.requireDataSource(sourceId);
@@ -488,5 +488,54 @@ public class ResourceAccessService {
             return d;
         }
         return null;
+    }
+
+    private void requireDatasetViewViaPublishLink(String dashboardId, String datasetId) {
+        assertDatasetOnPublishedDashboard(dashboardId, datasetId);
+        if (isAdmin()) {
+            return;
+        }
+        if (hasDeny("dataset", datasetId)) {
+            throw new BizException(403, "Access denied by resource ACL");
+        }
+    }
+
+    private void requireDataSourceViewViaPublishLink(
+            String dashboardId, String sourceId, String datasetId) {
+        BiDataset dataset = resourceGuard.requireDataset(datasetId);
+        if (!sourceId.equals(dataset.getSourceId())) {
+            throw new BizException(403, "Forbidden: data source access denied");
+        }
+        requireDatasetViewViaPublishLink(dashboardId, datasetId);
+        if (isAdmin()) {
+            return;
+        }
+        if (hasDeny("datasource", sourceId)) {
+            throw new BizException(403, "Access denied by resource ACL");
+        }
+    }
+
+    private void assertDatasetOnPublishedDashboard(String dashboardId, String datasetId) {
+        BiDashboard dashboard = resourceGuard.requireDashboard(dashboardId);
+        if (!dashboard.published()) {
+            throw new BizException(403, "Dashboard is not published");
+        }
+        var charts = chartMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<BiChart>()
+                .eq(BiChart::getDashboardId, dashboardId));
+        JsonNode layout = parseLayout(dashboard.getLayoutConfig());
+        if (!DashboardFilterFieldPolicy.isDatasetReferenced(layout, charts, datasetId)) {
+            throw new BizException(403, "Dataset is not used by this dashboard");
+        }
+    }
+
+    private JsonNode parseLayout(String json) {
+        if (json == null || json.isBlank()) {
+            return objectMapper.createObjectNode();
+        }
+        try {
+            return objectMapper.readTree(json);
+        } catch (Exception e) {
+            return objectMapper.createObjectNode();
+        }
     }
 }

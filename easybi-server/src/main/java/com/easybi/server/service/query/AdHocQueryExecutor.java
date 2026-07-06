@@ -7,13 +7,13 @@ import com.easybi.metadata.adapter.model.QueryOptions;
 import com.easybi.metadata.adapter.model.QueryResult;
 import com.easybi.metadata.adapter.pool.ConnectionPoolManager;
 import com.easybi.metadata.adapter.pool.PooledConnection;
-import com.easybi.query.SQLInjectionGuard;
+import com.easybi.query.SqlExecutionGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * 数据集预览 / 字段值等非图表 SQL：统一连接借用与适配器执行。
+ * 数据集预览 / 字段值等非图表 SQL：统一连接借用、并发限流与适配器执行。
  */
 @Component
 public class AdHocQueryExecutor {
@@ -22,14 +22,23 @@ public class AdHocQueryExecutor {
 
     private final AdapterFactory adapterFactory;
     private final ConnectionPoolManager poolManager;
+    private final QueryConcurrencyLimiter concurrencyLimiter;
 
-    public AdHocQueryExecutor(AdapterFactory adapterFactory, ConnectionPoolManager poolManager) {
+    public AdHocQueryExecutor(AdapterFactory adapterFactory,
+                              ConnectionPoolManager poolManager,
+                              QueryConcurrencyLimiter concurrencyLimiter) {
         this.adapterFactory = adapterFactory;
         this.poolManager = poolManager;
+        this.concurrencyLimiter = concurrencyLimiter;
     }
 
     public QueryResult execute(String sourceId, ConnectionConfig conn, String sql, QueryOptions options) {
-        SQLInjectionGuard.validate(sql);
+        return concurrencyLimiter.runWithLimit(sourceId, conn.effectiveMaxPoolSize(), () ->
+                doExecute(sourceId, conn, sql, options));
+    }
+
+    private QueryResult doExecute(String sourceId, ConnectionConfig conn, String sql, QueryOptions options) {
+        SqlExecutionGuard.validateForExecution(sql);
         try (PooledConnection pooled = poolManager.borrow(sourceId, conn)) {
             return adapterFactory.getAdapter(conn.sourceType()).executeQuery(pooled, sql, options);
         } catch (BizException e) {

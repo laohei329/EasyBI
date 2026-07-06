@@ -8,7 +8,6 @@
 2. 在 `registry.ts` 的 `loaders` 对象中注册懒加载入口（并更新 `CHART_TYPE_LABELS`）。
 3. 在前端 `types/chart.ts` 的 `ChartType` 与 `utils/chartTypeRequirements.ts` 中补充槽位契约。
 4. 在后端 `ChartTypes.ALL`、`ChartTypeRequirements` 与 `ChartSQLBuilder` 中支持同一 type 字符串。
-5. 若允许匿名公开页展示，还需加入 `ChartTypes.PUBLIC_ALLOWED` 与前端 `constants/publicPublish.ts`。
 
 **已内置类型**：`bar`(柱/条) `line` `area` `pie` `scatter` `radar` `funnel` `combo` `gauge` `progress` `table` `pivot` `kpi` `map` `heatmap` `wordcloud`
 

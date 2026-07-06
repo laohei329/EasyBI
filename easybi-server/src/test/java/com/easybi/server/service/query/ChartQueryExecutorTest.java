@@ -48,29 +48,6 @@ class ChartQueryExecutorTest {
     ChartQueryExecutor executor;
 
     @Test
-    void executePublic_rejectsDisallowedChartType() {
-        ChartQueryRequest request = new ChartQueryRequest(
-                "c1", "ds1", "table", new ObjectMapper().createObjectNode());
-
-        BizException ex = assertThrows(BizException.class, () -> executor.executePublic(request));
-        assertEquals(403, ex.getCode());
-    }
-
-    @Test
-    void executePublic_rejectsNonPublishSafeDataset() {
-        ChartQueryRequest request = new ChartQueryRequest(
-                "c1", "ds1", "bar", new ObjectMapper().createObjectNode());
-        BiDataset dataset = new BiDataset();
-        dataset.setId("ds1");
-        dataset.setSourceId("src1");
-        dataset.setPublishSafe(0);
-        when(resourceGuard.requireDataset("ds1")).thenReturn(dataset);
-
-        BizException ex = assertThrows(BizException.class, () -> executor.executePublic(request));
-        assertEquals(403, ex.getCode());
-    }
-
-    @Test
     void execute_requiresDataSourceViewAfterDatasetView() {
         ChartQueryRequest request = new ChartQueryRequest(
                 "c1", "ds1", "bar", new ObjectMapper().createObjectNode());

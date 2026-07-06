@@ -1,5 +1,6 @@
 import type { DashboardLayout, DashboardWidget, TabConfig } from '../types/dashboard';
 import { activeLayoutWidgets } from './dashboardLayoutUtils';
+import { findTabPaneWidgets, patchTabPaneInLayout } from './tabLayoutUtils';
 
 export type WidgetCanvasKind = 'root' | 'mobile' | 'tab';
 
@@ -14,52 +15,55 @@ export interface ScopedWidgets {
   widgets: DashboardWidget[];
 }
 
-function tabPaneWidgets(
-  layout: DashboardLayout,
-  tabWidgetId: string,
-  tabKey: string,
-): DashboardWidget[] {
-  const tab = layout.widgets.find((w) => w.id === tabWidgetId && w.type === 'tab');
-  if (!tab?.config) return [];
-  const cfg = tab.config as TabConfig;
-  return cfg.tabs?.find((t) => t.key === tabKey)?.widgets ?? [];
-}
-
-/** 定位 widget 所在的画布（根 / 移动 / Tab 页签内） */
-export function findWidgetScope(
-  layout: DashboardLayout,
+function findInTabTrees(
+  widgets: DashboardWidget[],
   widgetId: string,
-  layoutMode: 'desktop' | 'mobile' = 'desktop',
 ): WidgetCanvasScope | null {
-  if (layoutMode === 'mobile') {
-    const mobile = layout.mobile?.widgets ?? [];
-    if (mobile.some((w) => w.id === widgetId)) return { kind: 'mobile' };
-  }
-
-  if ((layout.widgets ?? []).some((w) => w.id === widgetId)) {
-    return { kind: 'root' };
-  }
-
-  for (const w of layout.widgets ?? []) {
+  for (const w of widgets) {
     if (w.type !== 'tab' || !w.config) continue;
     const cfg = w.config as TabConfig;
     for (const tab of cfg.tabs ?? []) {
       if ((tab.widgets ?? []).some((cw) => cw.id === widgetId)) {
         return { kind: 'tab', tabWidgetId: w.id, tabKey: tab.key };
       }
+      const nested = findInTabTrees(tab.widgets ?? [], widgetId);
+      if (nested) return nested;
     }
   }
-
   return null;
+}
+
+function findWidgetScopeInRoots(
+  roots: DashboardWidget[],
+  widgetId: string,
+  hostKind: 'root' | 'mobile',
+): WidgetCanvasScope | null {
+  if (roots.some((w) => w.id === widgetId)) {
+    return hostKind === 'mobile' ? { kind: 'mobile' } : { kind: 'root' };
+  }
+  return findInTabTrees(roots, widgetId);
+}
+
+/** 定位 widget 所在的画布（根 / 移动 / Tab 页签内，含嵌套 Tab） */
+export function findWidgetScope(
+  layout: DashboardLayout,
+  widgetId: string,
+  layoutMode: 'desktop' | 'mobile' = 'desktop',
+): WidgetCanvasScope | null {
+  if (layoutMode === 'mobile') {
+    return findWidgetScopeInRoots(layout.mobile?.widgets ?? [], widgetId, 'mobile');
+  }
+  return findWidgetScopeInRoots(layout.widgets ?? [], widgetId, 'root');
 }
 
 export function getScopedWidgets(
   layout: DashboardLayout,
   scope: WidgetCanvasScope,
+  layoutMode: 'desktop' | 'mobile' = 'desktop',
 ): DashboardWidget[] {
   if (scope.kind === 'mobile') return layout.mobile?.widgets ?? [];
   if (scope.kind === 'tab' && scope.tabWidgetId && scope.tabKey) {
-    return tabPaneWidgets(layout, scope.tabWidgetId, scope.tabKey);
+    return findTabPaneWidgets(layout, scope.tabWidgetId, scope.tabKey, layoutMode);
   }
   return layout.widgets ?? [];
 }
@@ -85,20 +89,7 @@ export function setScopedWidgets(
     return { ...layout, mobile: { ...layout.mobile, widgets } };
   }
   if (scope.kind === 'tab' && scope.tabWidgetId && scope.tabKey) {
-    const nextRoot = layout.widgets.map((w) => {
-      if (w.id !== scope.tabWidgetId || w.type !== 'tab') return w;
-      const cfg = (w.config ?? {}) as TabConfig;
-      return {
-        ...w,
-        config: {
-          ...cfg,
-          tabs: (cfg.tabs ?? []).map((tab) =>
-            tab.key === scope.tabKey ? { ...tab, widgets } : tab,
-          ),
-        },
-      };
-    });
-    return { ...layout, widgets: nextRoot };
+    return patchTabPaneInLayout(layout, scope.tabWidgetId, scope.tabKey, () => widgets);
   }
   return { ...layout, widgets };
 }
@@ -107,8 +98,9 @@ export function mapScopedWidgets(
   layout: DashboardLayout,
   scope: WidgetCanvasScope,
   mapper: (widgets: DashboardWidget[]) => DashboardWidget[],
+  layoutMode: 'desktop' | 'mobile' = 'desktop',
 ): DashboardLayout {
-  const current = getScopedWidgets(layout, scope);
+  const current = getScopedWidgets(layout, scope, layoutMode);
   return setScopedWidgets(layout, scope, mapper(current));
 }
 
@@ -119,7 +111,7 @@ export function getFreeStackSiblings(
   placement?: { tabWidgetId?: string; tabKey?: string },
 ): DashboardWidget[] {
   if (placement?.tabWidgetId && placement.tabKey) {
-    return tabPaneWidgets(layout, placement.tabWidgetId, placement.tabKey);
+    return findTabPaneWidgets(layout, placement.tabWidgetId, placement.tabKey, layoutMode);
   }
   return activeLayoutWidgets(layout, layoutMode);
 }

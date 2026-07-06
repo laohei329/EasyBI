@@ -9,6 +9,7 @@ import com.easybi.metadata.adapter.model.QueryResult;
 import com.easybi.metadata.adapter.pool.ConnectionPoolManager;
 import com.easybi.metadata.adapter.pool.PooledConnection;
 import com.easybi.query.cache.QueryCache;
+import com.easybi.query.cache.QueryCacheCoherency;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +50,8 @@ class QueryEngineTest {
     @Mock
     QueryCache queryCache;
     @Mock
+    QueryCacheCoherency cacheCoherency;
+    @Mock
     DataSourceAdapter dataSourceAdapter;
     @Mock
     PooledConnection pooledConnection;
@@ -60,7 +63,7 @@ class QueryEngineTest {
     void setUp() {
         queryEngine = new QueryEngine(
                 baseSqlResolver, sqlBuilder, dialectResolver, permissionGuard,
-                adapterFactory, poolManager, queryCache, objectMapper);
+                adapterFactory, poolManager, queryCache, cacheCoherency, objectMapper);
     }
 
     @Test
@@ -95,6 +98,9 @@ class QueryEngineTest {
                 DataSourceType.MYSQL, "localhost", 3306, "db", "u", "p", null, 1, 30_000, null, null, null);
 
         when(queryCache.get(anyString(), eq(ChartQueryResult.class))).thenReturn(Optional.empty());
+        when(cacheCoherency.capture(eq("ds-1"), eq("user-1")))
+                .thenReturn(new QueryCacheCoherency.Snapshot(0, 0, 0));
+        when(cacheCoherency.stillValid(any(), eq("ds-1"), eq("user-1"))).thenReturn(true);
         when(permissionGuard.resolveRowLevelConditions(any(), any(), eq(false))).thenReturn(List.of());
         when(sqlBuilder.build(anyString(), any(), eq("bar"), any(), any(), any(), eq(1001))).thenReturn("SELECT x FROM t");
         when(dialectResolver.resolve(anyString(), any())).thenReturn("SELECT x FROM t");
@@ -123,6 +129,39 @@ class QueryEngineTest {
     }
 
     @Test
+    void executeResolvedBase_generationChanged_skipsCachePut() throws Exception {
+        ObjectNode config = objectMapper.createObjectNode().put("chartType", "bar");
+        ChartQueryRequest request = new ChartQueryRequest("c1", "ds-1", "bar", config);
+        ConnectionConfig conn = new ConnectionConfig(
+                DataSourceType.MYSQL, "localhost", 3306, "db", "u", "p", null, 1, 30_000, null, null, null);
+
+        when(queryCache.get(anyString(), eq(ChartQueryResult.class))).thenReturn(Optional.empty());
+        when(cacheCoherency.capture(eq("ds-1"), eq("user-1")))
+                .thenReturn(new QueryCacheCoherency.Snapshot(1, 1, 1));
+        when(cacheCoherency.stillValid(any(), eq("ds-1"), eq("user-1"))).thenReturn(false);
+        when(permissionGuard.resolveRowLevelConditions(any(), any(), eq(false))).thenReturn(List.of());
+        when(sqlBuilder.build(anyString(), any(), eq("bar"), any(), any(), any(), eq(1001))).thenReturn("SELECT x FROM t");
+        when(dialectResolver.resolve(anyString(), any())).thenReturn("SELECT x FROM t");
+        when(poolManager.borrow(eq("src-1"), any())).thenReturn(pooledConnection);
+        when(adapterFactory.getAdapter(DataSourceType.MYSQL)).thenReturn(dataSourceAdapter);
+        when(dataSourceAdapter.executeQuery(eq(pooledConnection), anyString(), any(QueryOptions.class)))
+                .thenReturn(new QueryResult(List.of("x"), List.of(Map.of("x", 2)), 1L));
+
+        queryEngine.executeResolvedBase(
+                request,
+                "SELECT x FROM t",
+                conn,
+                "src-1",
+                60,
+                "user-1",
+                Set.of("x"),
+                null,
+                false);
+
+        verify(queryCache, never()).put(anyString(), any(ChartQueryResult.class), eq(60));
+    }
+
+    @Test
     void executeResolvedBase_truncatesOnlyWhenProbeReturnsExtraRow() throws Exception {
         ObjectNode config = objectMapper.createObjectNode().put("chartType", "bar");
         ChartQueryRequest request = new ChartQueryRequest("c1", "ds-1", "bar", config);
@@ -130,6 +169,8 @@ class QueryEngineTest {
                 DataSourceType.MYSQL, "localhost", 3306, "db", "u", "p", null, 1, 30_000, null, null, null);
 
         when(queryCache.get(anyString(), eq(ChartQueryResult.class))).thenReturn(Optional.empty());
+        when(cacheCoherency.capture(eq("ds-1"), eq("user-1")))
+                .thenReturn(new QueryCacheCoherency.Snapshot(0, 0, 0));
         when(permissionGuard.resolveRowLevelConditions(any(), any(), eq(false))).thenReturn(List.of());
         when(sqlBuilder.build(anyString(), any(), eq("bar"), any(), any(), any(), eq(3))).thenReturn("SELECT x FROM t");
         when(dialectResolver.resolve(anyString(), any())).thenReturn("SELECT x FROM t");

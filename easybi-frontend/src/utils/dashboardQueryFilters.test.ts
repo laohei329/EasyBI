@@ -54,8 +54,12 @@ describe('withVisibleWidgetIds', () => {
           h: 2,
           config: {
             tabs: [
-              { key: 'a', label: 'A', widgetIds: [] },
-              { key: 'b', label: 'B', widgetIds: ['w-chart'] },
+              { key: 'a', label: 'A', widgets: [] },
+              {
+                key: 'b',
+                label: 'B',
+                widgets: [{ id: 'w-chart', type: 'chart', refId: 'c1', x: 0, y: 0, w: 6, h: 4 }],
+              },
             ],
           },
         },
@@ -78,8 +82,12 @@ describe('withVisibleWidgetIds', () => {
           h: 2,
           config: {
             tabs: [
-              { key: 'a', label: 'A', widgetIds: ['w-chart'] },
-              { key: 'b', label: 'B', widgetIds: [] },
+              {
+                key: 'a',
+                label: 'A',
+                widgets: [{ id: 'w-chart', type: 'chart', refId: 'c1', x: 0, y: 0, w: 6, h: 4 }],
+              },
+              { key: 'b', label: 'B', widgets: [] },
             ],
           },
         },
@@ -114,8 +122,16 @@ describe('withVisibleWidgetIds', () => {
           h: 2,
           config: {
             tabs: [
-              { key: 'a', label: 'A', widgetIds: ['w-chart'] },
-              { key: 'b', label: 'B', widgetIds: ['w-other'] },
+              {
+                key: 'a',
+                label: 'A',
+                widgets: [{ id: 'w-chart', type: 'chart', refId: 'c1', x: 0, y: 0, w: 6, h: 4 }],
+              },
+              {
+                key: 'b',
+                label: 'B',
+                widgets: [{ id: 'w-other', type: 'chart', refId: 'c2', x: 0, y: 0, w: 6, h: 4 }],
+              },
             ],
           },
         },
@@ -123,5 +139,45 @@ describe('withVisibleWidgetIds', () => {
     };
     const body = withVisibleWidgetIds({}, layout, twoCharts, { tab1: 'a' });
     expect(body.widgetIds).toEqual(['w-chart']);
+  });
+});
+
+describe('globalFiltersToRuntime scope', () => {
+  it('ignores filters outside current layout canvas', () => {
+    const layout: DashboardLayout = {
+      widgets: [
+        {
+          id: 'f-desktop',
+          type: 'filter',
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 2,
+          config: { fieldName: 'region', filterType: 'input', datasetId: 'ds' },
+        },
+      ],
+      mobile: {
+        widgets: [
+          {
+            id: 'f-mobile',
+            type: 'filter',
+            x: 0,
+            y: 0,
+            w: 4,
+            h: 2,
+            config: { fieldName: 'city', filterType: 'input', datasetId: 'ds' },
+          },
+        ],
+      },
+    };
+    const filters = globalFiltersToRuntime(
+      layout,
+      [
+        { widgetId: 'f-desktop', fieldName: 'region', value: '华东' },
+        { widgetId: 'f-mobile', fieldName: 'city', value: '上海' },
+      ],
+      new Set(['f-desktop']),
+    );
+    expect(filters).toEqual([{ fieldName: 'region', op: 'eq', value: '华东' }]);
   });
 });

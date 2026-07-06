@@ -6,6 +6,9 @@ export interface TreeFilterNode {
   children?: TreeFilterNode[];
 }
 
+/** 联动作用范围：all=无规则时联动除源图外全部图表；explicit=仅 linkageOutput 指定目标 */
+export type LinkageScope = 'all' | 'explicit';
+
 /** 组件联动规则（持久化在 layout widget 上，与 architecture LinkageRule 一致） */
 export interface LinkageRule {
   sourceWidgetId: string;
@@ -40,16 +43,14 @@ export interface FilterConfig {
   /** 数值区间：最大值 */
   rangeMax?: number;
   rangeStep?: number;
-  /** 为空表示作用于仪表盘内全部图表（帆软「影响范围」） */
+  /** 为空表示作用于仪表盘内全部图表；值为 bi_chart.id（非 widgetId） */
   targetChartIds?: string[];
 }
 
 export interface TabPaneConfig {
   key: string;
   label: string;
-  /** 该页签下展示的 layout widget id 列表（旧模型：引用根画布组件） */
-  widgetIds?: string[];
-  /** Tab 子画布：页签内独立网格布局（新模型，与 widgetIds 二选一） */
+  /** Tab 页签内嵌网格布局 */
   widgets?: DashboardWidget[];
 }
 
@@ -118,8 +119,8 @@ export interface DashboardWidget {
   /** 自由模式像素定位；缺省时由 x/y/w/h 换算 */
   free?: WidgetFreeRect;
   config?: DashboardWidgetConfig;
-  linkageInput?: LinkageRule[];
   linkageOutput?: LinkageRule[];
+  linkageScope?: LinkageScope;
   /** 自由布局组件分组 id，同组联动移动 */
   groupId?: string;
 }
@@ -180,8 +181,6 @@ export interface DashboardDetail {
   description?: string;
   version: number;
   published?: boolean;
-  /** 公开访问是否需登录 */
-  publishRequireAuth?: boolean;
   publishToken?: string | null;
   layoutConfig: DashboardLayout;
   themeConfig?: DashboardThemeConfig;
@@ -200,13 +199,14 @@ export interface DashboardSummary {
   description?: string;
   version: number;
   published?: boolean;
-  publishRequireAuth?: boolean;
   /** 当前用户是否可编辑（设计/保存） */
   canEdit?: boolean;
   /** @deprecated 使用 canEdit */
   canManage?: boolean;
   /** 当前用户是否可管理该资源（manage ACL：发布/删除/授权等） */
   canResourceManage?: boolean;
+  /** 公开链接相对路径；仅 published 且 canResourceManage 时返回 */
+  publishUrl?: string | null;
 }
 
 export interface DashboardTrashSummary {
@@ -222,8 +222,6 @@ export interface DashboardTrashSummary {
 export interface PublishRequest {
   /** 公开链接有效天数，省略表示永不过期 */
   expiresInDays?: number;
-  /** true=需登录访问公开链接；false=匿名只读（图表数据集须 publishSafe） */
-  requireAuth?: boolean;
 }
 
 export interface PublishResponse {
@@ -232,10 +230,6 @@ export interface PublishResponse {
   publishUrl: string;
   version: number;
   publishTokenExpiresAt?: string | null;
-}
-
-export interface PublishReadiness {
-  issues: string[];
 }
 
 export interface DashboardCreateRequest {

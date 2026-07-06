@@ -25,7 +25,7 @@ import {
   fetchUsers,
   updateUser,
 } from '../../api/user';
-import { queryKeys } from '../../api/queryKeys';
+import { queryKeys, invalidatePermissionAdminQueries } from '../../api/queryKeys';
 import { axiosErrorMessage } from '../../api/request';
 import { useAuthStore } from '../../stores/useAuthStore';
 import type { UserCreateRequest, UserResponse, UserUpdateRequest } from '../../types/user';
@@ -62,6 +62,8 @@ export default function UserAdminPage() {
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.users() });
     void queryClient.invalidateQueries({ queryKey: ['acl-subjects'] });
+    invalidatePermissionAdminQueries(queryClient);
+    void useAuthStore.getState().forceSyncSession();
   };
 
   const createMutation = useMutation({

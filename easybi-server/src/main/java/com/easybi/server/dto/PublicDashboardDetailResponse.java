@@ -11,7 +11,6 @@ public record PublicDashboardDetailResponse(
         String description,
         int version,
         boolean published,
-        boolean publishRequireAuth,
         JsonNode layoutConfig,
         JsonNode themeConfig,
         List<PublicChartDto> charts

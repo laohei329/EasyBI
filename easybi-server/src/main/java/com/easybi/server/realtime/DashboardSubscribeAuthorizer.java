@@ -5,6 +5,8 @@ import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.security.DashboardAccessPolicy;
 import com.easybi.server.security.EasyBiUserDetails;
 import com.easybi.server.security.JwtWebSocketHandshakeInterceptor;
+import com.easybi.server.security.LiveSessionAuthorityService;
+import com.easybi.server.security.PublishedDashboardRequestContext;
 import com.easybi.server.service.PublishedDashboardAccess;
 import com.easybi.server.service.query.PublishedDashboardQueryService;
 import org.springframework.context.event.EventListener;
@@ -30,13 +32,16 @@ public class DashboardSubscribeAuthorizer {
     private final DashboardAccessPolicy dashboardAccessPolicy;
     private final PublishedDashboardAccess publishedDashboardAccess;
     private final PublishedDashboardQueryService publishedDashboardQueryService;
+    private final LiveSessionAuthorityService liveSessionAuthorityService;
 
     public DashboardSubscribeAuthorizer(DashboardAccessPolicy dashboardAccessPolicy,
                                         PublishedDashboardAccess publishedDashboardAccess,
-                                        PublishedDashboardQueryService publishedDashboardQueryService) {
+                                        PublishedDashboardQueryService publishedDashboardQueryService,
+                                        LiveSessionAuthorityService liveSessionAuthorityService) {
         this.dashboardAccessPolicy = dashboardAccessPolicy;
         this.publishedDashboardAccess = publishedDashboardAccess;
         this.publishedDashboardQueryService = publishedDashboardQueryService;
+        this.liveSessionAuthorityService = liveSessionAuthorityService;
     }
 
     @EventListener
@@ -66,7 +71,8 @@ public class DashboardSubscribeAuthorizer {
         if (!(userObj instanceof EasyBiUserDetails user)) {
             throw new AccessDeniedException("Unauthorized");
         }
-        runAs(user, () -> {
+        EasyBiUserDetails liveUser = resolveLiveUser(user.getUserId());
+        runAs(liveUser, () -> {
             try {
                 dashboardAccessPolicy.requireView(dashboardId);
             } catch (BizException e) {
@@ -83,20 +89,50 @@ public class DashboardSubscribeAuthorizer {
         if (sessionToken == null || !publishToken.equals(sessionToken.toString())) {
             throw new AccessDeniedException("Forbidden");
         }
-        BiDashboard dashboard = publishedDashboardAccess.requireByPublishToken(publishToken);
+        BiDashboard dashboard = publishedDashboardAccess.requireByPublishToken(
+                publishToken, resolveClientIp(sessionAttributes));
+        String dashboardId = resolvePublicDashboardId(sessionAttributes, dashboard);
         Object userObj = sessionAttributes.get(JwtWebSocketHandshakeInterceptor.SESSION_USER_KEY);
         if (userObj instanceof EasyBiUserDetails user) {
-            runAs(user, () -> requirePublishedMetadataAccess(dashboard));
+            EasyBiUserDetails liveUser = resolveLiveUser(user.getUserId());
+            runAs(liveUser, () -> requirePublishedMetadataAccess(dashboard, dashboardId));
         } else {
-            requirePublishedMetadataAccess(dashboard);
+            requirePublishedMetadataAccess(dashboard, dashboardId);
         }
     }
 
-    private void requirePublishedMetadataAccess(BiDashboard dashboard) {
+    private static String resolvePublicDashboardId(Map<String, Object> sessionAttributes, BiDashboard dashboard) {
+        Object fromSession = sessionAttributes.get(JwtWebSocketHandshakeInterceptor.SESSION_PUBLIC_DASHBOARD_ID_KEY);
+        if (fromSession != null && !fromSession.toString().isBlank()) {
+            return fromSession.toString().trim();
+        }
+        return dashboard.getId();
+    }
+
+    private static String resolveClientIp(Map<String, Object> sessionAttributes) {
+        Object fromSession = sessionAttributes.get(JwtWebSocketHandshakeInterceptor.SESSION_CLIENT_IP_KEY);
+        if (fromSession == null || fromSession.toString().isBlank()) {
+            return null;
+        }
+        return fromSession.toString().trim();
+    }
+
+    private EasyBiUserDetails resolveLiveUser(String userId) {
+        try {
+            return liveSessionAuthorityService.resolveAuthenticationDetails(userId);
+        } catch (BizException e) {
+            throw new AccessDeniedException("Forbidden", e);
+        }
+    }
+
+    private void requirePublishedMetadataAccess(BiDashboard dashboard, String dashboardId) {
+        PublishedDashboardRequestContext.bindThread(dashboardId);
         try {
             publishedDashboardQueryService.requirePublishedMetadataAccess(dashboard);
         } catch (BizException e) {
             throw new AccessDeniedException("Forbidden", e);
+        } finally {
+            PublishedDashboardRequestContext.clearThread();
         }
     }
 

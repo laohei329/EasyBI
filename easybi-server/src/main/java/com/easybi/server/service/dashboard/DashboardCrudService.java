@@ -12,7 +12,6 @@ import com.easybi.server.entity.BiChart;
 import com.easybi.server.entity.BiDashboard;
 import com.easybi.server.security.DashboardAccessPolicy;
 import com.easybi.server.security.UserContextService;
-import com.easybi.server.service.PublishedDashboardAccess;
 import com.easybi.server.service.query.QueryCacheInvalidator;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
@@ -32,32 +31,29 @@ public class DashboardCrudService {
     private final DashboardSupport support;
     private final DashboardAccessPolicy dashboardAccessPolicy;
     private final UserContextService userContextService;
-    private final PublishedDashboardAccess publishedDashboardAccess;
     private final QueryCacheInvalidator queryCacheInvalidator;
-    private final DashboardPublishService publishService;
 
     public DashboardCrudService(DashboardSupport support,
                                 DashboardAccessPolicy dashboardAccessPolicy,
                                 UserContextService userContextService,
-                                PublishedDashboardAccess publishedDashboardAccess,
-                                QueryCacheInvalidator queryCacheInvalidator,
-                                DashboardPublishService publishService) {
+                                QueryCacheInvalidator queryCacheInvalidator) {
         this.support = support;
         this.dashboardAccessPolicy = dashboardAccessPolicy;
         this.userContextService = userContextService;
-        this.publishedDashboardAccess = publishedDashboardAccess;
         this.queryCacheInvalidator = queryCacheInvalidator;
-        this.publishService = publishService;
     }
 
     public List<DashboardSummary> list() {
         return support.dashboardMapper().selectList(support.active().orderByDesc(BiDashboard::getCreatedAt)).stream()
                 .filter(dashboardAccessPolicy::canList)
-                .map(d -> new DashboardSummary(
-                        d.getId(), d.getName(), d.getDescription(), d.getVersion(),
-                        d.published(), support.parsePublishRequireAuth(d),
-                        dashboardAccessPolicy.canEdit(d),
-                        dashboardAccessPolicy.canResourceManage(d)))
+                .map(d -> {
+                    boolean canEdit = dashboardAccessPolicy.canEdit(d);
+                    boolean canResourceManage = dashboardAccessPolicy.canResourceManage(d);
+                    String publishUrl = d.published() && canResourceManage ? d.getPublishUrl() : null;
+                    return new DashboardSummary(
+                            d.getId(), d.getName(), d.getDescription(), d.getVersion(),
+                            d.published(), canEdit, canResourceManage, publishUrl);
+                })
                 .toList();
     }
 
@@ -70,8 +66,8 @@ public class DashboardCrudService {
         return support.toDetail(dashboard, charts, canResourceManage, canEdit, canResourceManage);
     }
 
-    public PublicDashboardDetailResponse getByPublishToken(String publishToken) {
-        BiDashboard dashboard = publishedDashboardAccess.requireByPublishToken(publishToken);
+    /** 公开 metadata（dashboard 已由 token 校验加载，避免重复查库）。 */
+    public PublicDashboardDetailResponse getPublicDetail(BiDashboard dashboard) {
         List<BiChart> charts = support.chartMapper().selectList(
                 new LambdaQueryWrapper<BiChart>().eq(BiChart::getDashboardId, dashboard.getId()));
         return support.toPublicDetail(dashboard, charts);
@@ -109,6 +105,7 @@ public class DashboardCrudService {
         LayoutConfigValidator.validate(normalizedLayout);
         support.validateNormalizedLayout(normalizedLayout);
         support.validateLayoutChartRefs(normalizedLayout, request.charts());
+        support.validateChartsReferencedInLayout(normalizedLayout, request.charts());
 
         List<ChartDto> normalizedCharts = new ArrayList<>();
         if (request.charts() != null) {
@@ -120,8 +117,6 @@ public class DashboardCrudService {
                         dto.id(), dto.widgetId(), dto.datasetId(), norm.chartType(), dto.title(), norm.config()));
             }
         }
-        publishService.requireAnonymousPublishSafeForCharts(dashboard, normalizedCharts);
-
         dashboard.setName(request.name());
         dashboard.setDescription(request.description());
         dashboard.setLayoutConfig(normalizedLayout.toString());
@@ -186,7 +181,16 @@ public class DashboardCrudService {
     @Audited(action = "dashboard.delete", resourceType = "dashboard", resourceId = "#id")
     public void delete(String id) {
         BiDashboard dashboard = dashboardAccessPolicy.requireManage(id);
+        String previousPublishToken = null;
+        List<ChartDto> chartsForEvict = support.chartMapper().selectList(
+                        new LambdaQueryWrapper<BiChart>().eq(BiChart::getDashboardId, id))
+                .stream()
+                .map(c -> new ChartDto(c.getId(), c.getWidgetId(), c.getDatasetId(), c.getChartType(),
+                        c.getTitle(), support.parseJson(c.getConfig())))
+                .toList();
         if (dashboard.published()) {
+            previousPublishToken = com.easybi.server.validation.security.PublishTokenHasher
+                    .toNotifyPlainToken(dashboard.getPublishToken());
             dashboard.setIsPublished(0);
             dashboard.setPublishToken(null);
             dashboard.setPublishTokenExpiresAt(null);
@@ -195,6 +199,10 @@ public class DashboardCrudService {
         dashboard.setDeletedAt(LocalDateTime.now());
         dashboard.setUpdatedAt(LocalDateTime.now());
         support.dashboardMapper().updateById(dashboard);
+        queryCacheInvalidator.evictAfterDashboardMutation(chartsForEvict);
+        if (previousPublishToken != null && !previousPublishToken.isBlank()) {
+            support.notifyDashboardUpdated(dashboard, "delete", previousPublishToken);
+        }
     }
 
     @Transactional
@@ -216,7 +224,7 @@ public class DashboardCrudService {
                         support.parseJson(c.getConfig())))
                 .toList();
         support.validateLayoutChartRefs(normalizedLayout, chartDtos);
-        publishService.requireAnonymousPublishSafeForCharts(dashboard, chartDtos);
+        List<ChartDto> chartsAfterReconcile = support.reconcileOrphanChartsAfterLayoutPatch(id, normalizedLayout);
         dashboard.setLayoutConfig(normalizedLayout.toString());
         dashboard.setVersion(expectedVersion + 1);
         dashboard.setUpdatedAt(LocalDateTime.now());
@@ -226,7 +234,7 @@ public class DashboardCrudService {
         if (rows == 0) {
             throw new BizException(409, "Dashboard version conflict");
         }
-        queryCacheInvalidator.evictAfterDashboardMutation(chartDtos);
+        queryCacheInvalidator.evictAfterDashboardMutation(chartsAfterReconcile);
         support.notifyDashboardUpdated(dashboard, "patchLayout");
         return new VersionResponse(id, dashboard.getVersion());
     }

@@ -11,9 +11,12 @@ import com.easybi.server.cache.MetadataCacheService;
 import com.easybi.server.dto.DataSourceConfigDto;
 import com.easybi.server.dto.DataSourceRequest;
 import com.easybi.server.entity.BiDataSource;
+import com.easybi.server.entity.BiDataset;
 import com.easybi.server.mapper.BiDataSourceMapper;
+import com.easybi.server.mapper.BiDatasetMapper;
 import com.easybi.server.security.ResourceAccessService;
 import com.easybi.server.security.UserContextService;
+import com.easybi.server.service.query.QueryCacheInvalidator;
 import com.easybi.server.service.query.QueryConcurrencyLimiter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -24,6 +27,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -38,6 +43,8 @@ class DataSourceServiceTest {
     @Mock
     BiDataSourceMapper mapper;
     @Mock
+    BiDatasetMapper datasetMapper;
+    @Mock
     AdapterFactory adapterFactory;
     @Mock
     ConnectionPoolManager poolManager;
@@ -51,6 +58,8 @@ class DataSourceServiceTest {
     ResourceAccessService resourceAccessService;
     @Mock
     QueryConcurrencyLimiter queryConcurrencyLimiter;
+    @Mock
+    QueryCacheInvalidator queryCacheInvalidator;
 
     private DataSourceService service;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -60,12 +69,14 @@ class DataSourceServiceTest {
         var cfg = new MybatisConfiguration();
         var assistant = new MapperBuilderAssistant(cfg, "");
         TableInfoHelper.initTableInfo(assistant, BiDataSource.class);
+        TableInfoHelper.initTableInfo(assistant, BiDataset.class);
     }
 
     @BeforeEach
     void setUp() {
         service = new DataSourceService(
                 mapper,
+                datasetMapper,
                 adapterFactory,
                 poolManager,
                 configHelper,
@@ -73,7 +84,8 @@ class DataSourceServiceTest {
                 metadataCache,
                 userContextService,
                 resourceAccessService,
-                queryConcurrencyLimiter);
+                queryConcurrencyLimiter,
+                queryCacheInvalidator);
     }
 
     @Test
@@ -105,6 +117,7 @@ class DataSourceServiceTest {
         entity.setId("ds-1");
         entity.setStatus("active");
         when(mapper.selectOne(any(LambdaQueryWrapper.class))).thenReturn(entity);
+        when(datasetMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
 
         service.delete("ds-1");
 
@@ -113,5 +126,6 @@ class DataSourceServiceTest {
         assertEquals("deleted", captor.getValue().getStatus());
         assertNotNull(captor.getValue().getDeletedAt());
         verify(metadataCache).evictDataSource("ds-1");
+        verify(queryCacheInvalidator).evictAfterDataSourceMutation(List.of());
     }
 }

@@ -2,7 +2,12 @@ import { HistoryOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Drawer, List, Modal, Space, Typography, message } from 'antd';
 import { useState } from 'react';
-import { invalidateDashboardQueries, queryKeys } from '../../../api/queryKeys';
+import {
+  invalidateAllPublicDashboardQueries,
+  invalidateDashboardListQueries,
+  invalidateDashboardQueries,
+  queryKeys,
+} from '../../../api/queryKeys';
 import { fetchDashboard, fetchDashboardVersions, rollbackDashboard } from '../../../api/dashboard';
 import { axiosErrorMessage } from '../../../api/request';
 import { useDashboardStore } from '../../../stores/useDashboardStore';
@@ -36,6 +41,8 @@ export default function DesignerVersionHistoryDrawer({ dashboardId }: Props) {
       loadDashboard(detail);
       markClean();
       invalidateDashboardQueries(queryClient, dashboardId);
+      invalidateDashboardListQueries(queryClient);
+      invalidateAllPublicDashboardQueries(queryClient);
       void queryClient.invalidateQueries({ queryKey: queryKeys.dashboardVersions(dashboardId) });
       setOpen(false);
     },

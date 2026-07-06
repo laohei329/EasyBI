@@ -8,6 +8,8 @@ import type { ChartQueryResult } from '../../../types/chart';
 import type { DrillStackEntry } from '../../../types/interaction';
 import type { GlobalFilterValue } from '../../../stores/useDashboardStore';
 import type { DashboardCanvasSharedProps } from '../dashboardCanvasTypes';
+import type { FilterFieldValuesLoader } from '../../../utils/filterFieldValues';
+import type { DashboardQueryScopeOptions } from '../../../utils/dashboardQueryScope';
 
 export interface GridWidgetRenderContext {
   widget: DashboardWidget;
@@ -46,6 +48,12 @@ export interface GridWidgetRenderContext {
   onChartSliceClick?: (chartId: string, fieldName: string, value: string) => void;
   onDrillPop?: (chartId: string, depth: number) => void;
   onDrillClear?: (chartId: string) => void;
+  fieldValuesLoader?: FilterFieldValuesLoader;
+  fieldValuesQueryKeyPrefix?: readonly unknown[];
+  filterQueryScope?: DashboardQueryScopeOptions;
+  layoutMode?: 'desktop' | 'mobile';
+  /** 全仪表盘 layout，Tab 内嵌级联查找父筛选器用 */
+  rootLayout: DashboardLayout;
 }
 
 type BuildRenderContextOptions = Pick<
@@ -70,6 +78,11 @@ type BuildRenderContextOptions = Pick<
   | 'onDrillClear'
   | 'onTabPaneLayoutChange'
   | 'onTabPaneLayoutCommit'
+  | 'fieldValuesLoader'
+  | 'fieldValuesQueryKeyPrefix'
+  | 'filterQueryScope'
+  | 'layoutMode'
+  | 'rootLayout'
 > & {
   widget: DashboardWidget;
   selected: boolean;
@@ -116,5 +129,10 @@ export function buildGridWidgetRenderContext(
     onDrillClear: shared.onDrillClear,
     onTabPaneLayoutChange: shared.onTabPaneLayoutChange,
     onTabPaneLayoutCommit: shared.onTabPaneLayoutCommit,
+    fieldValuesLoader: shared.fieldValuesLoader,
+    fieldValuesQueryKeyPrefix: shared.fieldValuesQueryKeyPrefix,
+    filterQueryScope: shared.filterQueryScope,
+    layoutMode: shared.layoutMode,
+    rootLayout: shared.rootLayout ?? shared.layout,
   };
 }

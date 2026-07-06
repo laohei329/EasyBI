@@ -12,11 +12,6 @@ public final class ChartTypes {
     /** 遗留类型（已合并入 table）；仅用于读取历史数据时规范化 */
     public static final String LEGACY_GROUP_TABLE = "group_table";
 
-    /** 公开发布页允许的图表类型（聚合类；不含明细 table/pivot） */
-    public static final Set<String> PUBLIC_ALLOWED = Set.of(
-            "bar", "line", "area", "pie", "scatter", "radar", "funnel", "combo",
-            "gauge", "progress", "kpi", "map", "heatmap", "wordcloud");
-
     public static String resolveCanonical(String chartType, String configChartType) {
         String resolved;
         if (configChartType != null && !configChartType.isBlank()) {

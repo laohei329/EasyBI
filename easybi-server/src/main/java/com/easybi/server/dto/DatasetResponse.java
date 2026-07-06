@@ -14,7 +14,6 @@ public record DatasetResponse(
         Integer cacheTtl,
         JsonNode schemaSnapshot,
         String description,
-        boolean publishSafe,
         List<DatasetFieldDto> fields,
         List<DatasetRelationDto> relations,
         LocalDateTime createdAt,

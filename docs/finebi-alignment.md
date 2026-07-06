@@ -73,7 +73,7 @@
 
 ### 2.1 全局筛选器（FineBI：过滤组件）
 
-- **持久化**：`layout_config.widgets[]`，`type=filter`，`config.fieldName` + `targetChartIds`（空=全部图表）。
+- **持久化**：`layout_config.widgets[]`，`type=filter`，`config.fieldName` + `targetChartIds`（`bi_chart.id` 数组；空=当前画布可见范围内全部图表）。
 - **运行时**：前端 `runtimeFilters` → `POST /query/dashboard/{id}` → SQL `WHERE`。
 - **状态**：设计器/查看器共用；保存仪表盘时写入 layout。
 - **重置**：工具栏「重置筛选」清空全部 filter widget 值。
@@ -81,9 +81,11 @@
 ### 2.2 组件联动（Cross-Filtering）
 
 - **触发**：点击图表维度扇区/柱条 → `linkageFilter { fieldName, value }`。
-- **作用范围**：除联动源外所有图表（与帆软默认「影响其他组件」一致）。
+- **作用范围**：
+  - `linkageScope=all`（默认）：无规则时联动除源图外全部图表。
+  - `linkageScope=explicit`：仅 `linkageOutput` 指定目标；保存时须至少一条完整规则。
 - **取消**：再次点击空白或工具栏「清除联动」。
-- **持久化拓扑**：`widget.linkageOutput`（P2.3，当前用运行时规则）。
+- **持久化拓扑**：`widget.linkageOutput` + `linkageScope`。
 
 ### 2.3 设计器
 

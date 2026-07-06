@@ -57,7 +57,7 @@ class DashboardTrashTest {
     void setUp() {
         support = new DashboardSupport(
                 dashboardMapper, chartMapper, versionMapper, objectMapper,
-                chartConfigValidation, resourceAccessService, userContextService, dashboardEventPublisher);
+                chartConfigValidation, resourceAccessService, dashboardEventPublisher);
         trashService = new DashboardTrashService(
                 support, dashboardAccessPolicy, resourceAccessService);
     }

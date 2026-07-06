@@ -3,7 +3,9 @@ package com.easybi.server.config;
 import com.easybi.metadata.adapter.AdapterFactory;
 import com.easybi.metadata.adapter.pool.ConnectionPoolManager;
 import com.easybi.query.cache.NoOpQueryCache;
+import com.easybi.query.cache.NoOpQueryCacheCoherency;
 import com.easybi.query.cache.QueryCache;
+import com.easybi.query.cache.QueryCacheCoherency;
 import com.easybi.query.BaseSqlResolver;
 import com.easybi.query.ChartSQLBuilder;
 import com.easybi.query.PermissionGuard;
@@ -11,6 +13,7 @@ import com.easybi.query.QueryEngine;
 import com.easybi.query.SQLDialectResolver;
 import com.easybi.query.SemanticResolver;
 import com.easybi.server.cache.RedisQueryCache;
+import com.easybi.server.cache.QueryCacheCoherencyService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
@@ -54,6 +57,11 @@ public class CoreBeansConfiguration {
     }
 
     @Bean
+    QueryCacheCoherency queryCacheCoherency(ObjectProvider<StringRedisTemplate> redisProvider) {
+        return new QueryCacheCoherencyService(redisProvider.getIfAvailable());
+    }
+
+    @Bean
     QueryCache queryCache(ObjectProvider<StringRedisTemplate> redisProvider, ObjectMapper objectMapper) {
         StringRedisTemplate redis = redisProvider.getIfAvailable();
         if (redis == null) {
@@ -76,6 +84,7 @@ public class CoreBeansConfiguration {
                             AdapterFactory adapterFactory,
                             ConnectionPoolManager poolManager,
                             QueryCache queryCache,
+                            QueryCacheCoherency cacheCoherency,
                             ObjectMapper objectMapper) {
         return new QueryEngine(
                 baseSqlResolver,
@@ -85,6 +94,7 @@ public class CoreBeansConfiguration {
                 adapterFactory,
                 poolManager,
                 queryCache,
+                cacheCoherency != null ? cacheCoherency : NoOpQueryCacheCoherency.INSTANCE,
                 objectMapper);
     }
 }

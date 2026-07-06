@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyLayoutDeltaToSelection,
+  buildLayoutInteractionFingerprint,
+  flattenWidgetsFromRoots,
   normalizeLayoutMode,
   resolveGridRowHeight,
   resolveViewerGridWidth,
@@ -118,5 +120,75 @@ describe('dashboardLayoutUtils', () => {
     };
     const issues = validateLayoutGeometry(layout);
     expect(issues.some((i) => i.message.includes('重叠'))).toBe(true);
+  });
+
+  it('flattenWidgetsFromRoots collects nested tab widgets deeply', () => {
+    const roots = [
+      {
+        id: 'tab-outer',
+        type: 'tab',
+        x: 0,
+        y: 0,
+        w: 12,
+        h: 8,
+        config: {
+          tabs: [
+            {
+              key: 'p1',
+              label: 'P1',
+              widgets: [
+                {
+                  id: 'tab-inner',
+                  type: 'tab',
+                  x: 0,
+                  y: 0,
+                  w: 12,
+                  h: 4,
+                  config: {
+                    tabs: [
+                      {
+                        key: 'c1',
+                        label: 'C1',
+                        widgets: [{ id: 'w-deep', type: 'chart', x: 0, y: 0, w: 4, h: 4 }],
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ] as DashboardWidget[];
+    const flat = flattenWidgetsFromRoots(roots);
+    expect(flat.some((w) => w.id === 'w-deep')).toBe(true);
+    expect(flat.some((w) => w.id === 'tab-inner')).toBe(true);
+  });
+
+  it('buildLayoutInteractionFingerprint ignores cosmetic filter label changes', () => {
+    const base: DashboardLayout = {
+      widgets: [
+        {
+          id: 'f1',
+          type: 'filter',
+          x: 0,
+          y: 0,
+          w: 4,
+          h: 2,
+          config: { fieldName: 'region', label: 'Region A', datasetId: 'ds-1' },
+        },
+      ],
+    };
+    const relabeled: DashboardLayout = {
+      widgets: [
+        {
+          ...base.widgets![0],
+          config: { fieldName: 'region', label: 'Region B', datasetId: 'ds-1' },
+        },
+      ],
+    };
+    expect(buildLayoutInteractionFingerprint(base)).toBe(
+      buildLayoutInteractionFingerprint(relabeled),
+    );
   });
 });

@@ -19,7 +19,7 @@ type WidgetActions = {
   addDividerWidget: (config?: Partial<DividerConfig>, placement?: GridPlacement) => void;
   addWebWidget: (config?: Partial<WebConfig>, placement?: GridPlacement) => void;
   addTabWidget: (
-    tabs: { key: string; label: string; widgetIds?: string[] }[],
+    tabs: { key: string; label: string; widgets?: unknown[] }[],
     placement?: GridPlacement,
   ) => void;
 };

@@ -13,7 +13,6 @@ import com.easybi.server.service.query.QueryCacheInvalidator;
 import com.easybi.server.security.UserContextService;
 import com.easybi.server.realtime.DashboardEventPublisher;
 import com.easybi.server.service.dashboard.DashboardSupport;
-import com.easybi.server.service.dashboard.DashboardPublishService;
 import com.easybi.server.service.dashboard.DashboardVersionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,11 +21,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -57,8 +57,6 @@ class DashboardRollbackTest {
     DashboardAccessPolicy dashboardAccessPolicy;
     @Mock
     QueryCacheInvalidator queryCacheInvalidator;
-    @Mock
-    DashboardPublishService publishService;
 
     DashboardSupport support;
     DashboardVersionService versionService;
@@ -69,9 +67,9 @@ class DashboardRollbackTest {
     void setUp() {
         support = new DashboardSupport(
                 dashboardMapper, chartMapper, versionMapper, objectMapper,
-                chartConfigValidation, resourceAccessService, userContextService, dashboardEventPublisher);
+                chartConfigValidation, resourceAccessService, dashboardEventPublisher);
         versionService = new DashboardVersionService(
-                support, dashboardAccessPolicy, queryCacheInvalidator, publishService);
+                support, dashboardAccessPolicy, queryCacheInvalidator);
     }
 
     @Test
@@ -125,41 +123,38 @@ class DashboardRollbackTest {
         ver.setVersion(1);
         ver.setSnapshot(snapshot);
         when(versionMapper.selectOne(any())).thenReturn(ver);
+        when(dashboardMapper.update(eq(d), any())).thenReturn(1);
 
         var res = versionService.rollback("d1", 1);
         assertEquals(3, res.version());
-        verify(dashboardMapper).updateById(d);
-        verify(chartMapper).delete(any());
+        verify(dashboardMapper).update(eq(d), any());
+        verify(chartMapper).selectList(any());
+        verify(queryCacheInvalidator).evictAfterDashboardMutation(org.mockito.ArgumentMatchers.<List<com.easybi.server.dto.ChartDto>>any());
     }
 
     @Test
-    void rollback_anonymousPublishedUnsafe_rejectsBeforePersist() throws Exception {
+    void rollback_versionConflict_returns409() throws Exception {
         when(objectMapper.readTree(org.mockito.ArgumentMatchers.anyString()))
                 .thenAnswer(inv -> realMapper.readTree((String) inv.getArgument(0)));
         BiDashboard d = new BiDashboard();
         d.setId("d1");
         d.setVersion(2);
-        d.setIsPublished(1);
-        d.setPublishConfig("{\"requireAuth\":false}");
         when(dashboardAccessPolicy.requireManage("d1")).thenReturn(d);
 
         String snapshot = """
                 {
-                  "name":"unsafe",
-                  "layoutConfig":{"widgets":[{"id":"w1","type":"chart","refId":"c1","x":0,"y":0,"w":4,"h":4}]},
-                  "charts":[{"id":"c1","widgetId":"w1","datasetId":"ds-1","chartType":"table","config":{"chartType":"table","rows":[],"columns":[],"measures":[]}}]
+                  "name":"Demo",
+                  "layoutConfig":{"widgets":[{"id":"w1","type":"text","x":0,"y":0,"w":4,"h":2,"config":{"content":"hi"}}]},
+                  "charts":[]
                 }
                 """;
         BiDashboardVersion ver = new BiDashboardVersion();
         ver.setVersion(1);
         ver.setSnapshot(snapshot);
         when(versionMapper.selectOne(any())).thenReturn(ver);
-        doThrow(new BizException(400, "表格图表不支持匿名公开"))
-                .when(publishService).requireAnonymousPublishSafeForCharts(any(), anyList());
+        when(dashboardMapper.update(eq(d), any())).thenReturn(0);
 
         BizException ex = assertThrows(BizException.class, () -> versionService.rollback("d1", 1));
-        assertEquals(400, ex.getCode());
-        verify(publishService).requireAnonymousPublishSafeForCharts(any(), anyList());
-        verify(dashboardMapper, org.mockito.Mockito.never()).updateById(org.mockito.ArgumentMatchers.any(BiDashboard.class));
+        assertEquals(409, ex.getCode());
     }
 }

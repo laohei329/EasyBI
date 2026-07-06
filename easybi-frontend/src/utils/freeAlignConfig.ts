@@ -42,7 +42,7 @@ export function getAlignSelectionContext(
   if (widgetIds.length < 2) return null;
   const scope = resolvePrimaryScope(layout, widgetIds, layoutMode);
   if (!scope) return null;
-  const widgets = getScopedWidgets(layout, scope);
+  const widgets = getScopedWidgets(layout, scope, layoutMode);
   const ids = new Set(widgetIds);
   return {
     layoutHint: inferSelectionLayout(widgets, ids),

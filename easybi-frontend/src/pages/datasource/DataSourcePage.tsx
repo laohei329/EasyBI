@@ -31,7 +31,7 @@ import {
   testDataSourceById,
   updateDataSource,
 } from '../../api/datasource';
-import { invalidateDatasources, queryKeys } from '../../api/queryKeys';
+import { invalidateAfterDataSourceMutation, invalidateDatasources, queryKeys } from '../../api/queryKeys';
 import { axiosErrorMessage } from '../../api/request';
 import type { DataSource, DataSourceRequest } from '../../types/datasource';
 import { PERMISSIONS } from '../../constants/permissions';
@@ -73,7 +73,7 @@ export default function DataSourcePage() {
       message.success('保存成功');
       setModalOpen(false);
       setEditing(null);
-      invalidateDatasources(queryClient);
+      invalidateAfterDataSourceMutation(queryClient);
     },
     onError: (e: unknown) => message.error(axiosErrorMessage(e)),
   });
@@ -217,7 +217,7 @@ export default function DataSourcePage() {
                     编辑
                   </Button>
                 )}
-                {canManage && (
+                {row.canManage && (
                   <Button
                     size="small"
                     onClick={() =>
